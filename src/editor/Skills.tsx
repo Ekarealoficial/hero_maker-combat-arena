@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ScreenPager } from '../ui/ScreenPager'
 import { ArrowRight, Check, ChevronDown, ChevronUp, GitBranch, List, Plus, Scan, Swords, Trash2 } from 'lucide-react'
 import { parseBinding } from '../combat/input'
 import { id, makeSkill, type Action, type ActionType, type Animation, type Fighter, type Frame, type Skill, type Trigger } from '../model'
@@ -232,11 +233,13 @@ export function Skills({ fighter, onChange, mode, selected, onSelect, defaultAni
             <button className="button" aria-pressed={view === 'graph'} onClick={() => setView('graph')}><GitBranch size={16} /> Nodos</button>
           </div>
           {currentActions.length === 0 && <p>Añade bloques para cambiar la animación, activar cajas o reproducir sonidos durante el ataque.</p>}
-          <div className={view === 'graph' ? 'action-graph' : 'action-timeline'}>
-            {currentActions.map((action, index) => view === 'graph' ? <div className="graph-step" key={action.id}>
-              {index > 0 && <ArrowRight className="graph-arrow" size={19} aria-hidden="true" />}{actionEditor(action, index)}
-            </div> : actionEditor(action, index))}
-          </div>
+          {view === 'graph' ? <ScreenPager label="Nodos de habilidad" axis="x" resetKey={skill.id}>
+            <div className="action-graph">
+              {currentActions.map((action, index) => <div className="graph-step" key={action.id}>
+                {index > 0 && <ArrowRight className="graph-arrow" size={19} aria-hidden="true" />}{actionEditor(action, index)}
+              </div>)}
+            </div>
+          </ScreenPager> : <div className="action-timeline">{currentActions.map(actionEditor)}</div>}
         </section>}
       </>}
     </section>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FastForward, Gauge, KeyRound, MoveHorizontal,
-  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SlidersHorizontal, SquarePen, Target,
+  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SlidersHorizontal, SquarePen, Target, X,
 } from 'lucide-react'
+import { ScreenPager } from '../ui/ScreenPager'
 import { unlockAudio } from '../audio'
 import { createCombatAudio } from './combatAudio'
 import { movementStates, type Fighter, type Skill } from '../model'
@@ -159,8 +160,18 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
   }, [fighter, opponent])
 
   useEffect(() => {
-    const context = canvas.current?.getContext('2d')
-    if (!context) return
+    const target = canvas.current
+    const context = target?.getContext('2d')
+    if (!target || !context) return
+    function fitCanvas() {
+      if (!target) return
+      const density = Math.min(2, window.devicePixelRatio || 1)
+      target.width = Math.max(1, Math.round(target.clientWidth * density))
+      target.height = Math.max(1, Math.round(target.clientHeight * density))
+    }
+    fitCanvas()
+    const observer = new ResizeObserver(fitCanvas)
+    observer.observe(target)
     const images = createImageCache()
     let checkpoint = 0
     let delay = 0
@@ -186,6 +197,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
     request = requestAnimationFrame(present)
     return () => {
       cancelAnimationFrame(request)
+      observer.disconnect()
       audio.stop()
     }
   }, [])
@@ -308,11 +320,19 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
             <span className="combat-key-note"><kbd>Shift</kbd> Correr <span>·</span> Doble toque <kbd>A</kbd> <kbd>D</kbd> Dash</span>
           </div>
           {opponent && <p className="combat-opponent-help">Rival con flechas, <kbd>/</kbd> para bloquear y <kbd>Alt</kbd> para las teclas de habilidades compartidas.</p>}
-          <div className="combat-skills">{renderSkills(player, 0)}</div>
+          <ScreenPager label="Habilidades de entrenamiento" axis="x"><div className="combat-skills">{renderSkills(player, 0)}</div></ScreenPager>
           {opponent && <div className="combat-skills combat-rival-skills">{renderSkills(rival, 1)}</div>}
         </section>
       </div>
-      {view.training && toolsOpen && <aside id="training-lab" className="combat-sidebar">
+      {view.training && toolsOpen && <aside id="training-lab" className="combat-sidebar" aria-label="Laboratorio">
+        <header className="combat-lab-header">
+          <strong>Laboratorio</strong>
+          <button className="icon-button" type="button" aria-label="Cerrar laboratorio" onClick={() => {
+            setToolsOpen(false)
+            document.querySelector<HTMLButtonElement>('.combat-lab-toggle')?.focus()
+          }}><X size={18} /></button>
+        </header>
+        <ScreenPager label="Opciones del laboratorio">
         <section className="combat-panel">
           <h2><Target size={17} /> Maniquí</h2>
           <label className="combat-dummy-mode">Comportamiento
@@ -330,6 +350,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
           <button className="button" onClick={() => reset(true)}><MoveHorizontal size={16} /> Reiniciar posiciones</button>
           <button className="button" onClick={() => reset(false)}><RotateCcw size={16} /> Restablecer combate</button>
         </div>
+        </ScreenPager>
       </aside>}
     </div>
   </main>

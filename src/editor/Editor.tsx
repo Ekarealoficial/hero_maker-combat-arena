@@ -4,6 +4,7 @@ import {
   Check, Crosshair, Film, Footprints, Gamepad2, Hammer, Info, Layers3, Pause, Play, Plus, Save, Scan, SlidersHorizontal,
   Swords, Trash2, Upload, Volume2, Zap,
 } from 'lucide-react'
+import { ScreenPager } from '../ui/ScreenPager'
 import { playSound } from '../audio'
 import { download, paintFrame, readData, readPortrait } from '../files'
 import { frameAt, id, makeAnimation, makeFrame, makeLayer, movementStates, resizeFighterCanvas, type Animation, type BoxKind, type Fighter, type Frame, type Movement, type Sound, type Stats } from '../model'
@@ -47,7 +48,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
   const [selectedSkill, setSelectedSkill] = useState('')
   const [pixelFocus, setPixelFocus] = useState<{ tool: 'box' | 'pencil'; sequence: number; kind?: BoxKind }>()
   const settings = useRef<HTMLDetailsElement>(null)
-  const timeline = useRef<HTMLElement>(null)
+  const guide = useRef<HTMLDetailsElement>(null)
   const [animationId, setAnimationId] = useState(fighter.animations[0]?.id ?? '')
   const [frameId, setFrameId] = useState(fighter.animations[0]?.frames[0]?.id ?? '')
   const [playing, setPlaying] = useState(false)
@@ -56,7 +57,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
   const playFrom = useRef(0)
   const [copy, setCopy] = useState<Frame>()
   const [drag, setDrag] = useState('')
-  const [animationMenu, setAnimationMenu] = useState(false)
+  const [timelineOpen, setTimelineOpen] = useState(() => window.matchMedia('(min-width: 811px) and (min-height: 730px)').matches)
   const animation = fighter.animations.find(item => item.id === animationId) ?? fighter.animations[0]
   const frame = animation.frames.find(item => item.id === frameId) ?? animation.frames[0]
   const index = animation.frames.indexOf(frame)
@@ -118,7 +119,6 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
     setAnimationId(value.id)
     selectFrame(value.frames[0])
     setTick(0)
-    setAnimationMenu(false)
   }
 
   function addAnimation() {
@@ -203,7 +203,6 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
   function switchTab(value: Tab, kind?: BoxKind) {
     setPlaying(false)
     setTab(value)
-    setAnimationMenu(false)
     if (settings.current?.open) {
       if (settings.current.contains(document.activeElement)) settings.current.querySelector('summary')?.focus()
       settings.current.open = false
@@ -254,7 +253,8 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
       </details>
     </nav>
 
-    <details className="forge-route" aria-label="Ruta de creación" open
+    <div className="forge-dock">
+    <details ref={guide} className="forge-route" aria-label="Ruta de creación"
       style={{ backgroundImage: `linear-gradient(95deg, #1b1326 8%, #201630de 56%, #150e24a0), url("${import.meta.env.BASE_URL}art/forge.webp")` }}>
       <summary>
         <span className="route-title">Tu primer combate</span>
@@ -266,7 +266,14 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
           const complete = 'done' in step && step.done
           const Icon = step.icon
           return <button type="button" className="forge-step" key={step.tab} data-step={step.tab} data-complete={complete} data-next={nextStep === step.tab}
-            onClick={() => step.tab === 'test' ? onTest() : switchTab(step.tab, step.tab === 'boxes' ? 'hit' : undefined)}>
+            onClick={() => {
+              if (guide.current) {
+                guide.current.querySelector('summary')?.focus()
+                guide.current.open = false
+              }
+              if (step.tab === 'test') onTest()
+              else switchTab(step.tab, step.tab === 'boxes' ? 'hit' : undefined)
+            }}>
             <span className="forge-step-icon">{complete ? <Check size={19} aria-label="Completado" /> : <Icon size={19} aria-hidden="true" />}</span>
             <span><strong>{step.name}</strong><small>{step.hint}</small></span>
             <ArrowRight className="forge-step-arrow" size={15} aria-hidden="true" />
@@ -274,19 +281,20 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
         })}
       </div>
     </details>
+    {spritesTab && <div className="forge-canvas-heading">
+          <h2>{tab === 'boxes' ? 'Cajas del fotograma' : 'Taller de sprites'}</h2>
+          {tab === 'boxes' && <p><b>Impacto</b> daña al rival. <b>Vulnerable</b> recibe el golpe.</p>}
+          <button type="button" className="text-button" aria-expanded={timelineOpen} aria-controls="forge-timeline" onClick={() => setTimelineOpen(open => !open)}><Film size={15} /> Fotogramas <ChevronDown size={15} /></button>
+        </div>}
+    </div>
 
     {(spritesTab || tab === 'animation') && <>
       {spritesTab ? <>
-        <div className="forge-canvas-heading">
-          <h2>{tab === 'boxes' ? 'Cajas del fotograma' : 'Taller de sprites'}</h2>
-          {tab === 'boxes' && <p><b>Impacto</b> daña al rival. <b>Vulnerable</b> recibe el golpe.</p>}
-          <button type="button" className="text-button" onClick={() => timeline.current?.focus()}><Film size={15} /> Fotogramas <ChevronDown size={15} /></button>
-        </div>
         <PixelEditor fighter={fighter} frame={frame} previous={animation.frames[index - 1]} next={animation.frames[index + 1]} focus={pixelFocus}
           onFrame={editFrame} onResize={(width, height) => onChange(resizeFighterCanvas(fighter, width, height))} onPortrait={image => patch({ portrait: image })}
           onImportFrames={importFrames} onExportSheet={() => void exportSheet()} />
       </>
-        : <div className="editor-panel animation-panel">
+        : <ScreenPager label="Vista previa de animación"><div className="editor-panel animation-panel">
           <div className="animation-preview"><FramePreview fighter={fighter} frame={playFrame} boxed /></div>
           <div className="animation-controls">
             <span className="editor-overline">VISTA PREVIA · {animation.frames.length} {animation.frames.length === 1 ? 'FOTOGRAMA' : 'FOTOGRAMAS'}</span>
@@ -302,15 +310,15 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
               <button className="button danger" disabled={fighter.animations.length < 2} onClick={removeAnimation}><Trash2 size={16} /> Quitar animación</button>
             </div>
           </div>
-        </div>}
-      <section className="timeline" tabIndex={-1} ref={timeline} aria-label="Línea de tiempo">
+        </div></ScreenPager>}
+      {(timelineOpen || tab === 'animation') && <section id="forge-timeline" className="timeline" aria-label="Línea de tiempo">
         <div className="timeline-bar">
           <h2><Film size={16} aria-hidden="true" /> Fotogramas</h2>
           <div className="timeline-group">
-            <div className="animation-switch">
-              <button className="button" aria-expanded={animationMenu} onClick={() => setAnimationMenu(!animationMenu)}><Film size={16} /><span>{animation.name || 'Sin nombre'}</span><ChevronDown size={15} /></button>
-              {animationMenu && <div className="animation-menu">{fighter.animations.map(item => <button key={item.id} className="button" onClick={() => selectAnimation(item)}>{item.name || 'Sin nombre'}</button>)}</div>}
-            </div>
+            <select className="animation-switch" aria-label="Animación actual" value={animation.id}
+              onChange={event => { const selection = fighter.animations.find(item => item.id === event.target.value); if (selection) selectAnimation(selection) }}>
+              {fighter.animations.map(item => <option key={item.id} value={item.id}>{item.name || 'Sin nombre'}</option>)}
+            </select>
             <button className="icon-button" onClick={addAnimation} disabled={fighter.animations.length >= 64} title="Añadir animación" aria-label="Añadir animación"><Plus size={18} /></button>
           </div>
           <div className="timeline-group">
@@ -337,7 +345,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
             <button className="button" disabled={!copy || animation.frames.length >= 120} onClick={() => { if (copy) insertFrame(cloneFrame(copy)) }}>Pegar</button>
           </div>
         </div>
-        <div className="timeline-strip">
+        <ScreenPager label="Fotogramas" axis="x" resetKey={animation.id}><div className="timeline-strip">
           {animation.frames.map((item, slot) => <button key={item.id} className={'frame-card' + (item.id === playFrame.id ? ' frame-active' : '')}
             aria-label={'Fotograma ' + (slot + 1)} aria-pressed={item.id === playFrame.id} draggable
             onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); setDrag(item.id) }}
@@ -349,7 +357,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
           </button>)}
           <button className="frame-card frame-add" aria-label="Añadir fotograma" title="Añadir fotograma" onClick={() => insertFrame(makeFrame())}
             disabled={animation.frames.length >= 120}><Plus size={19} /><span>Añadir</span></button>
-        </div>
+        </div></ScreenPager>
         <div className="timeline-duration">
           {tab === 'animation' && <Field label={'Recorrer animación · tick ' + tick}>
             <input type="range" min={0} max={totalTicks - 1} value={Math.min(tick, totalTicks - 1)}
@@ -364,9 +372,10 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
           <NumberField label="Duración del fotograma (ticks)" value={frame.ticks} min={1} max={600} onChange={ticks => editFrame({ ...frame, ticks })} />
           <button className="text-button" onClick={() => void exportSheet()}><ArrowDownToLine size={15} /> Exportar spritesheet</button>
         </div>
-      </section>
+      </section>}
     </>}
 
+    {!spritesTab && tab !== 'animation' && <ScreenPager label="Opciones de la forja" resetKey={tab}>
     {tab === 'info' && <section className="editor-panel profile-grid">
       <div className="portrait-panel">
         {fighter.portrait ? <img src={fighter.portrait} alt="Retrato del personaje" /> : <FramePreview fighter={fighter} frame={frame} />}
@@ -424,6 +433,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
         <div className="forge-training-keys"><span><kbd>A</kbd> <kbd>D</kbd> Mover</span><span><kbd>W</kbd> Saltar</span><span><kbd>F</kbd> Bloquear</span></div>
       </div>
     </section>}
+    </ScreenPager>}
   </main>
 }
 

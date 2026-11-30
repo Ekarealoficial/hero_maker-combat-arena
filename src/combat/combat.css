@@ -114,3 +114,65 @@
   .combat-practice, .combat-practice[data-tools-open=false] { width: calc(100% - 20px); }
   .combat-target { width: 20px; }
 }
+
+/* Keep the arena and its controls within the same viewport. */
+.combat-page {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  padding-block: 9px;
+  overflow: clip;
+}
+.combat-titlebar { flex: none; margin-bottom: 7px; }
+.combat-workspace { flex: 1 1 0; min-height: 0; align-items: stretch; position: relative; gap: 8px; }
+.combat-main { min-height: 0; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }
+.combat-stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.combat-canvas-shell { min-height: 0; }
+.combat-canvas-shell canvas { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
+.combat-commands {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 7px;
+}
+.combat-commands .screen-pager { flex: 1 1 0; }
+.combat-commands .combat-skills { flex-wrap: nowrap; padding: 0; border: 0; min-width: 0; }
+.combat-skills .combat-skill { flex: none; }
+.combat-commands .combat-skills p { white-space: nowrap; }
+.combat-movement { flex: none; }
+.combat-key-note { display: none; }
+.combat-sidebar {
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  align-items: stretch;
+  padding: 5px;
+  border: 1px solid #5b496d;
+  background: #14101dea;
+}
+.combat-sidebar .screen-pager-content { display: grid; gap: 6px; }
+.combat-sidebar .screen-pager-buttons { padding-bottom: 1px; }
+.combat-lab-header { display: flex; align-items: center; justify-content: space-between; padding-inline: 7px; }
+.combat-lab-header strong { font: 800 1.35rem/1 var(--display); text-transform: uppercase; color: #e5d7f7; }
+.combat-lab-header .icon-button { height: 31px; width: 32px; }
+
+@media (max-width: 920px) {
+  .combat-sidebar {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 330px);
+    z-index: 4;
+    box-shadow: -10px 0 24px #0a0710be;
+  }
+  .combat-commands { display: grid; }
+  .combat-commands h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-height: 540px) and (min-width: 640px) {
+  .combat-commands { display: flex; }
+  .combat-commands h2 { display: none; }
+  .combat-titlebar h1 { font-size: 1.6rem; }
+}

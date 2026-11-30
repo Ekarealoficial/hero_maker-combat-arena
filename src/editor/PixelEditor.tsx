@@ -6,6 +6,7 @@ import {
   Pipette, Plus, Redo2, RotateCw, Scan, Square, SquareDashed, Trash2, Undo2, Upload,
   Images, ClipboardPaste, Replace, X,
 } from 'lucide-react'
+import { ScreenPager } from '../ui/ScreenPager'
 import { download, loadImage, paintFrame, readData, readPortrait } from '../files'
 import { id, makeLayer } from '../model'
 import type { Box, BoxKind, Fighter, Frame, Layer } from '../model'
@@ -172,6 +173,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   const [boxId, setBoxId] = useState('')
   const [boxKind, setBoxKind] = useState<BoxKind>('hurt')
   const [boxShape, setBoxShape] = useState<Box['shape']>('rect')
+  const [compactPane, setCompactPane] = useState<'canvas' | 'tools' | 'inspector'>('canvas')
   const [boxPreview, setBoxPreview] = useState<Box>()
   const [cursor, setCursor] = useState<Point>()
   const [status, setStatus] = useState('')
@@ -193,6 +195,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   useEffect(() => {
     if (!focus) return
     setTool(focus.tool)
+    setCompactPane(focus.tool === 'box' ? 'inspector' : 'canvas')
     if (focus.tool === 'box') {
       setShowBoxes(true)
       setInspector('boxes')
@@ -799,8 +802,8 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   }
 
   return (
-    <div className="px-editor" tabIndex={-1} ref={editorRef} onKeyDown={keyboard}>
-      <div className="px-toolbar">
+    <div className="px-editor" data-compact-pane={compactPane} tabIndex={-1} ref={editorRef} onKeyDown={keyboard}>
+      <ScreenPager label="Acciones de sprites" axis="x"><div className="px-toolbar">
         <div className="px-toolbar-group px-history" aria-label="Historial y portapapeles">
           <button type="button" className="px-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" onClick={() => traverseHistory('undo')} disabled={!tracks?.undo.length}><Undo2 size={16} /></button>
           <button type="button" className="px-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" onClick={() => traverseHistory('redo')} disabled={!tracks?.redo.length}><Redo2 size={16} /></button>
@@ -832,29 +835,34 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
             })
           }} />
         </div>
-      </div>
+      </div></ScreenPager>
 
+      <div className="px-compact-tabs" role="group" aria-label="Panel del taller de sprites">
+        <button type="button" aria-pressed={compactPane === 'canvas'} onClick={() => setCompactPane('canvas')}>Lienzo</button>
+        <button type="button" aria-pressed={compactPane === 'tools'} onClick={() => setCompactPane('tools')}>Herramientas</button>
+        <button type="button" aria-pressed={compactPane === 'inspector'} onClick={() => setCompactPane('inspector')}>Inspector</button>
+      </div>
       <div className="px-editor-grid" ref={gridRef} style={layoutStyle}>
         <aside className="px-sidebar px-toolbox" id={`${sidebarId}-left`} aria-label="Herramientas de sprites">
-          <section className="px-section px-tool-groups">
+          <ScreenPager label="Herramientas de dibujo"><section className="px-section px-tool-groups">
             {toolGroups.map(group => <div className="px-tool-group" key={group.label}>
               <h3>{group.label}</h3>
               <div className="px-tools" role="group" aria-label={group.label}>
                 {group.items.map(name => {
                   const { Icon, label, name: fullName, key } = tools[name]
                   return <button type="button" className="px-tool" key={name} title={`${fullName} (${key})`} aria-label={fullName}
-                    aria-pressed={tool === name} onClick={() => chooseTool(name)}><Icon size={15} /><span>{label}</span></button>
+                    aria-pressed={tool === name} onClick={() => { chooseTool(name); setCompactPane('canvas') }}><Icon size={15} /><span>{label}</span></button>
                 })}
               </div>
             </div>)}
-          </section>
+          </section></ScreenPager>
           {splitter('left')}
         </aside>
 
         <div className="px-center">
           <div className="px-canvas-toolbar">
             <div className="px-tool-current"><ActiveToolIcon size={15} /><span>{activeToolName}</span><kbd>{toolKey}</kbd></div>
-            <div className="px-context-controls" aria-label="Opciones de la herramienta">
+            <ScreenPager label="Opciones de la herramienta" axis="x" resetKey={tool}><div className="px-context-controls">
               {isBrush && <>
                 <label className="px-context-field px-range"><span>Tamaño</span><input aria-label="Tamaño del pincel" type="range" min="1" max="12" value={brushSize} onChange={event => setBrushSize(Number(event.currentTarget.value))} /><output>{brushSize} px</output></label>
                 <label className="px-context-field"><span>Punta</span><select aria-label="Punta del pincel" value={brushTip} onChange={event => setBrushTip(event.currentTarget.value as BrushTip)}><option value="square">Cuadrada</option><option value="round">Redonda</option></select></label>
@@ -874,7 +882,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
               <button type="button" className="px-icon" title="Deseleccionar (Esc)" aria-label="Deseleccionar" onClick={() => setSelection(undefined)} disabled={!selection}><X size={15} /></button>
                 <button type="button" className="px-icon" title="Borrar selección (Supr)" aria-label="Borrar selección" onClick={() => transformSelection('clear')} disabled={!selection}><Trash2 size={15} /></button>
               </div>}
-            </div>
+            </div></ScreenPager>
             <button type="button" className="px-action px-dimensions" title="Cambiar dimensiones" onClick={() => sizeForm.current?.showModal()}>{width} × {height} px</button>
           </div>
 
@@ -914,8 +922,8 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
               </div>
             </div>
           </div>
-          <div className="px-canvas-footer">
-            <div className="px-toolbar-group" aria-label="Vista del lienzo">
+          <ScreenPager label="Vista del lienzo" axis="x"><div className="px-canvas-footer">
+            <div className="px-toolbar-group">
               <button type="button" className="px-icon" title="Alejar" aria-label="Alejar" disabled={zoomIndex === 0} onClick={() => changeZoom(-1)}><Minus size={15} /></button>
               <button type="button" className="px-zoom" title="Ajustar zoom al lienzo" onClick={() => setChosenZoom(undefined)}>{scale * 100}%</button>
               <button type="button" className="px-icon" title="Acercar" aria-label="Acercar" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => changeZoom(1)}><Plus size={15} /></button>
@@ -927,12 +935,12 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
               <label className="px-context-field px-background"><span>Fondo</span><select aria-label="Fondo de vista del lienzo" value={background} onChange={event => setBackground(event.currentTarget.value)}><option value="checker">Cuadros</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
               <output className="px-position">{cursor && <>X {cursor.x} · Y {cursor.y}</>}</output>
             </div>
-          </div>
+          </div></ScreenPager>
           {(status || error) && <p className={`px-message${error ? ' px-error' : ''}`} role={error ? 'alert' : 'status'}>{error || status}</p>}
         </div>
 
         <aside className="px-sidebar px-inspector" id={`${sidebarId}-right`} aria-label="Paleta, capas y cajas">
-          <section className="px-section">
+          <ScreenPager label="Inspector de sprites" resetKey={inspector}><section className="px-section">
             <div className="px-heading-row">
               <h3>Paleta</h3>
               <button type="button" className="px-icon" title="Guardar color en la paleta" aria-label="Guardar color en la paleta" disabled={palette.includes(color) || palette.length >= 32} onClick={() => changePalette([...palette, color])}><Plus size={15} /></button>
@@ -1023,6 +1031,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
             </div>}
           </section>}
           </div>
+          </ScreenPager>
           {splitter('right')}
         </aside>
       </div>

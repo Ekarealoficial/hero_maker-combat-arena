@@ -1,0 +1,20 @@
+.screen-pager {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.screen-pager-view { min-width: 0; min-height: 0; overflow: hidden; }
+.screen-pager-content { display: flow-root; min-width: 0; }
+.screen-pager-buttons { display: flex; justify-content: end; gap: 4px; padding: 3px 5px; }
+.screen-pager-buttons .icon-button {
+  width: 34px;
+  height: 29px;
+  color: #e5d9f2;
+  background: #211a2d;
+  border-color: #5b4d6d;
+}
+.screen-pager-buttons .icon-button:not(:disabled):hover { color: var(--accent); border-color: var(--accent); }
+.screen-pager[data-axis=x] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto; }
+.screen-pager[data-axis=x] .screen-pager-content { width: max-content; min-width: 100%; }
+.screen-pager[data-axis=x] .screen-pager-buttons { align-items: center; padding-block: 0; }
