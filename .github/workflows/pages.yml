@@ -31,13 +31,32 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     permissions:
+      actions: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Esperar la publicación desde la rama
+        if: github.event_name == 'push'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: pages } = await github.rest.repos.getPages(context.repo)
+            if (pages.build_type !== 'legacy') return
+
+            for (let attempt = 0; attempt < 36; attempt++) {
+              const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+                ...context.repo, head_sha: context.sha, event: 'dynamic',
+              })
+              const legacy = data.workflow_runs.find(run => run.path === 'dynamic/pages/pages-build-deployment')
+              if (legacy?.status === 'completed' || (!legacy && attempt >= 5)) return
+              await new Promise(resolve => setTimeout(resolve, 5000))
+            }
+            core.setFailed('La publicación de Pages desde la rama sigue activa.')
       - name: Publicar compilación
         id: deployment
         uses: actions/deploy-pages@v4

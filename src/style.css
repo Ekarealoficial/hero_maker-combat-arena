@@ -90,50 +90,14 @@ kbd {
 .brand-icon { display: grid; place-items: center; width: 39px; aspect-ratio: 1; border-radius: 8px; background: var(--accent); color: #181a0b; }
 .brand strong { font: 800 1.37rem/.95 var(--display); letter-spacing: .035em; display: block; }
 .brand small { margin-top: 5px; display: block; color: var(--muted); font: .56rem/1 var(--mono); letter-spacing: .16em; }
-.top nav { display: flex; align-items: stretch; gap: 8px; }
-.top nav button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 15px; background: none; border: 0; color: var(--muted); font-weight: 600; white-space: nowrap; }
-.top nav button:hover, .top nav button.nav-active { color: var(--text); }
-.top nav button.nav-active svg { color: var(--accent); }
-.top nav button.nav-active::after { content: ''; position: absolute; background: var(--accent); height: 2px; bottom: -1px; left: 13px; right: 13px; }
 .top-actions { display: flex; align-items: center; justify-content: end; gap: 9px; }
 .top-gear { border-color: var(--line); background: #1a1b21; }
 .top .top-import { font-weight: 600; min-height: 36px; padding: 7px 11px; }
 
-.home { padding-top: 34px; }
-.hero {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 412px;
-  border: 1px solid #41354d;
-  border-radius: 12px;
-  overflow: hidden;
-  background-color: #1b142b;
-  background-position: center, center 55%;
-  background-size: cover;
-  isolation: isolate;
-}
-.hero-copy { width: min(730px, 100%); padding: 48px 52px 59px; }
-.eyebrow, .arena-caption { display: flex; align-items: center; gap: 10px; font: .73rem var(--mono); letter-spacing: .13em; }
-.eyebrow { color: var(--accent); }
-.eyebrow span { width: 21px; height: 1px; background: currentColor; }
-.hero h1 { margin-block: 7px 12px; color: #fff; font: 800 clamp(3.3rem, 7.8vw, 7rem)/.94 var(--display); letter-spacing: -.013em; }
-.hero h1 span { color: var(--accent); }
-.hero p { max-width: 365px; font-size: 1.15rem; color: #d1cada; font-weight: 500; }
-.hero-actions { display: flex; gap: 11px; margin-top: 28px; flex-wrap: wrap; }
-.hero .hero-button { min-height: 47px; padding-inline: 16px; }
-.hero .primary svg:last-child { margin-left: 12px; }
-.hero .secondary { background: #211a30e8; border-color: #5b4a6b; }
-.hero .secondary:hover { background: #322344; }
-.arena-caption { position: absolute; right: 22px; bottom: 20px; padding: 8px 10px; border-radius: 4px; background: #16121cda; color: #cec5d8; font-size: .62rem; letter-spacing: .07em; }
-.arena-caption span { width: 6px; height: 6px; background: var(--accent); }
-.library { margin-top: 36px; }
-.library-view { min-height: 520px; padding-top: 32px; }
-.library-view .library { margin-top: 25px; }
+.library { margin-top: 24px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .section-head h2 { font: 700 2.54rem/1.05 var(--display); }
 .section-head p { margin-top: 5px; font-size: .97rem; }
-.library-link { color: var(--accent); }
 .fighter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
 .new-fighter, .fighter-card, .library-empty { min-height: 152px; border-radius: 8px; }
 .new-fighter { display: grid; justify-items: center; align-content: center; gap: 5px; padding: 12px; background: #18191e; border: 1px dashed #56564a; }
@@ -155,9 +119,6 @@ kbd {
 .fighter-actions { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 1px 4px 5px; }
 .fighter-actions .icon-button { width: 32px; height: 32px; }
 .library-help { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-size: .88rem; }
-.footer { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-top: 34px; border-top: 1px solid var(--soft-line); color: #9795a5; font: .67rem var(--mono); padding: 18px 0 24px; }
-.footer span:last-child { display: flex; align-items: center; gap: 7px; }
-.footer b { color: var(--accent); }
 .dialog { width: min(420px, calc(100% - 30px)); padding: 0; border: 1px solid #454258; border-radius: 10px; background: var(--panel); box-shadow: 0 20px 70px #09080bbd; }
 .dialog::backdrop { background: #07060bb8; backdrop-filter: blur(4px); }
 .dialog-inner { padding: 23px; }
@@ -179,23 +140,11 @@ kbd {
 @media (max-width: 930px) {
   .wrap { width: calc(100% - 48px); }
   .top-inner { width: calc(100% - 38px); gap: 12px; }
-  .top nav { gap: 1px; }
-  .top nav button { padding-inline: 9px; }
-  .hero-copy { padding-inline: 35px; }
 }
 @media (max-width: 680px) {
   .wrap { width: calc(100% - 28px); }
-  .top-inner { width: calc(100% - 24px); grid-template-columns: 1fr auto; gap: 0 8px; }
+  .top-inner { width: calc(100% - 24px); min-height: 54px; gap: 8px; }
   .brand, .top-actions { padding-block: 8px; }
-  .top nav { grid-row: 2; grid-column: span 2; justify-content: space-around; min-height: 46px; }
-  .top nav button { gap: 5px; font-size: .87rem; }
-  .hero { min-height: 365px; background-position: center, 62% 55%; }
-  .home { padding-top: 15px; }
-  .hero-copy { padding: 32px 20px 55px; }
-  .hero h1 { font-size: clamp(3.05rem, 11vw, 4.5rem); }
-  .hero p { font-size: 1.02rem; }
-  .hero .hero-button { min-height: 40px; padding-inline: 11px; }
-  .arena-caption { font-size: .52rem; bottom: 11px; right: 10px; }
   .library { margin-top: 23px; }
   .section-head h2 { font-size: 2rem; }
   .section-head p { font-size: .86rem; }
@@ -205,5 +154,4 @@ kbd {
   .empty-icon svg { width: 18px; }
   .help-icon { display: none; }
   .library-empty p { font-size: .82rem; }
-  .footer { flex-wrap: wrap; margin-top: 23px; }
 }

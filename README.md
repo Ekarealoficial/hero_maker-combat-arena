@@ -4,14 +4,16 @@ Crea un luchador pixel art desde el navegador, compón sus ataques y pruébalos 
 
 ## Abrir el juego
 
-Con Node.js 22.12 o posterior:
+[Jugar en GitHub Pages](https://ekarealoficial.github.io/hero_maker-combat-arena/). En el menú, usa las flechas y Enter o la cruceta y el botón A de un mando compatible.
+
+Para abrirlo en local, usa Node.js 22.12 o posterior:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Vite muestra la dirección local en la terminal. Compila la versión estática con `npm run build` y revisa la compilación con `npm run preview`.
+GitHub Actions publica la compilación en cada actualización de `main`. Vite muestra la dirección local en la terminal. Compila la versión estática con `npm run build` y revisa la compilación con `npm run preview`.
 
 ## Crear el primer ataque
 

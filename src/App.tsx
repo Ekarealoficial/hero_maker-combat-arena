@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, Box, CircleHelp, Copy, Crosshair, FolderOpen,
-  Gamepad2, HardDrive, ImagePlus, Plus, Settings2, Swords, Trash2, UserRound, X,
+  ArrowDownToLine, Box, CircleHelp, Copy, Crosshair, FolderOpen,
+  ImagePlus, Plus, Settings2, Swords, Trash2, X,
 } from 'lucide-react'
 import { Editor } from './editor/Editor'
 import { Training } from './combat/Training'
+import { TitleScreen } from './menu/TitleScreen'
+import { ArcadeScreen, FighterPortrait, RosterScreen, fighterName } from './menu/RosterScreen'
 import { download } from './files'
 import { defaultSettings, id, makeFighter, type Fighter, type Settings } from './model'
 import { MAX_FIGHTER_FILE_SIZE, decodeFighter, encodeFighter, listFighters, loadSettings, removeFighter, saveFighter, saveSettings } from './persistence'
 
-const artUrl = import.meta.env.BASE_URL + 'art/arena.webp'
-type View = 'home' | 'library' | 'editor' | 'battle'
-type Modal = 'new' | 'play' | 'training' | 'settings' | 'delete' | null
+type View = 'home' | 'library' | 'select' | 'editor' | 'battle'
+type Modal = 'new' | 'settings' | 'delete' | null
 const initialSave = 'Guardado local'
 
 function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -37,6 +38,7 @@ export function App() {
   const [selected, setSelected] = useState('')
   const [opponent, setOpponent] = useState('')
   const [battleReturn, setBattleReturn] = useState<View>('home')
+  const [selectionMode, setSelectionMode] = useState<'play' | 'training'>('play')
   const [choice, setChoice] = useState('')
   const [rivalChoice, setRivalChoice] = useState('')
   const [settings, setSettings] = useState<Settings>(defaultSettings)
@@ -51,7 +53,6 @@ export function App() {
   const fighter = fighters.find(item => item.id === selected)
   const rival = fighters.find(item => item.id === opponent)
   const canvasFighters = fighters.filter(item => item.animations.some(anim => anim.frames.some(frame => frame.layers.some(layer => layer.visible && layer.opacity > 0 && layer.image))))
-  const heroName = (value: Fighter) => value.name.trim() || 'Sin nombre'
 
   useEffect(() => {
     let active = true
@@ -117,7 +118,7 @@ export function App() {
 
   function exportFighter(value: Fighter) {
     try {
-      download(new Blob([encodeFighter(value)], { type: 'application/json' }), heroName(value) + '.fighter')
+      download(new Blob([encodeFighter(value)], { type: 'application/json' }), fighterName(value) + '.fighter')
       setNotice('Personaje exportado')
     } catch (error) {
       setFailure(error instanceof Error ? error.message : 'No se pudo exportar el personaje.')
@@ -148,12 +149,8 @@ export function App() {
   function pick(mode: 'play' | 'training') {
     setChoice(canvasFighters[0]?.id ?? '')
     setRivalChoice('')
-    setModal(mode)
-  }
-
-  const draw = (item: Fighter) => {
-    const image = item.portrait || item.animations[0]?.frames[0]?.layers.find(layer => layer.image)?.image
-    return <span className="fighter-thumb">{image ? <img alt="" src={image} /> : <UserRound size={28} />}</span>
+    setSelectionMode(mode)
+    setView('select')
   }
 
   return <>
@@ -163,50 +160,32 @@ export function App() {
         event.currentTarget.value = ''
         if (file) void importFighter(file)
       }} />
-    <header className="top">
+    {view === 'editor' && <header className="top studio-top">
       <div className="top-inner">
-        <button className="brand" onClick={() => setView('home')} aria-label="Hero Maker, inicio">
+        <button className="brand" onClick={() => setView('home')} aria-label="Volver al menú principal">
           <span className="brand-icon"><Swords size={23} strokeWidth={2.3} /></span>
           <span><strong>HERO MAKER</strong><small>COMBAT ARENA</small></span>
         </button>
-        <nav aria-label="Navegación principal">
-          <button className={view === 'home' ? 'nav-active' : ''} onClick={() => setView('home')}><Gamepad2 size={17} /> Inicio</button>
-          <button className={view === 'library' || view === 'editor' ? 'nav-active' : ''} onClick={() => setView('library')}><UserRound size={16} /> Personajes</button>
-          <button className={view === 'battle' ? 'nav-active' : ''} onClick={() => pick('training')}><Crosshair size={16} /> Entrenamiento</button>
-        </nav>
         <div className="top-actions">
-          <button className="button top-import" onClick={() => imported.current?.click()}><FolderOpen size={16} /> <span>Importar</span></button>
-          <button className="icon-button top-gear" onClick={() => setModal('settings')} title="Configuración" aria-label="Configuración"><Settings2 size={19} /></button>
+          <button className="button top-import" onClick={() => imported.current?.click()}><FolderOpen size={16} /> Importar</button>
+          <button className="icon-button top-gear" onClick={() => setModal('settings')} aria-label="Configuración"><Settings2 size={19} /></button>
         </div>
       </div>
-    </header>
+    </header>}
 
-    {failure && <aside className="failure wrap" role="alert"><span>{failure}</span><button className="icon-button" aria-label="Cerrar aviso" onClick={() => setFailure('')}><X size={16} /></button></aside>}
-    {view === 'home' && <main className="wrap home">
-      <section className="hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(12, 11, 20, .97) 0%, rgba(14, 12, 23, .89) 33%, rgba(17, 11, 27, .25) 72%, rgba(17, 11, 27, .05) 100%), url("${artUrl}")` }}>
-        <div className="hero-copy">
-          <div className="eyebrow"><span /> CREADOR DE COMBATE 2D</div>
-          <h1>FORJA TU HÉROE<span>.</span></h1>
-          <p>Dibuja tus sprites, inventa tus habilidades y lleva a tus personajes a la arena.</p>
-          <div className="hero-actions">
-            <button className="button primary hero-button" onClick={() => pick('play')}><Swords size={19} /> Jugar <ArrowRight size={18} /></button>
-            <button className="button hero-button secondary" onClick={() => pick('training')}><Crosshair size={19} /> Entrenamiento</button>
-          </div>
-        </div>
-        <div className="arena-caption"><span /> AZOTEA · ARENA DE COMBATE</div>
-      </section>
-      {library(false)}
-    </main>}
-    {view === 'library' && <main className="wrap library-view">
-      <button className="text-button return" onClick={() => setView('home')}><ArrowLeft size={17} /> Volver al inicio</button>
-      {library(true)}
-    </main>}
+    {failure && <aside className="failure app-failure" role="alert"><span>{failure}</span><button className="icon-button" aria-label="Cerrar aviso" onClick={() => setFailure('')}><X size={16} /></button></aside>}
+    {view === 'home' && <TitleScreen blocked={modal !== null} onPlay={() => pick('play')} onTraining={() => pick('training')}
+      onCharacters={() => setView('library')} onImport={() => imported.current?.click()} onSettings={() => setModal('settings')} />}
+    {view === 'library' && <ArcadeScreen title="Personajes" onBack={() => setView('home')} blocked={modal !== null}>{library()}</ArcadeScreen>}
+    {view === 'select' && <RosterScreen mode={selectionMode} blocked={modal !== null} fighters={canvasFighters} hasProjects={fighters.length > 0}
+      choice={choice} rival={rivalChoice} onSelect={value => { setChoice(value); if (value === rivalChoice) setRivalChoice('') }}
+      onRival={setRivalChoice} onStart={startBattle} onBack={() => setView('home')}
+      onCreate={() => fighters.length ? openEditor(fighters[0]) : showNew()} onImport={() => imported.current?.click()} />}
     {view === 'editor' && fighter && <Editor key={fighter.id} fighter={fighter} onChange={updateFighter}
       onBack={() => setView('library')} onTest={() => startBattle(fighter)} onExport={() => exportFighter(fighter)}
       onError={setFailure} saveState={saveState} volume={settings.volume} />}
     {view === 'battle' && fighter && <Training key={fighter.id + ':' + opponent} fighter={fighter} opponent={rival}
       onExit={() => setView(battleReturn)} onEdit={() => setView('editor')} volume={settings.volume} reducedMotion={settings.reducedMotion} />}
-    {(view === 'home' || view === 'library') && <footer className="wrap footer"><span>HERO MAKER <b> / </b> COMBAT ARENA</span><span><HardDrive size={13} /> Proyectos guardados en este navegador</span></footer>}
     {notice && <div className="notice" role="status">{notice}</div>}
 
     {modal === 'new' && <Dialog title="Crear personaje" onClose={() => setModal(null)}>
@@ -218,28 +197,6 @@ export function App() {
         <button disabled={!ready || !draft.trim()} className="button primary" type="submit"><Plus size={18} /> Crear personaje</button>
       </form>
     </Dialog>}
-    {(modal === 'play' || modal === 'training') && <Dialog title={modal === 'play' ? 'Jugar' : 'Entrenamiento'} onClose={() => setModal(null)}>
-      {canvasFighters.length ? <form className="dialog-form" onSubmit={event => {
-        event.preventDefault()
-        const value = fighters.find(item => item.id === choice)
-        if (value) startBattle(value, modal === 'play' ? rivalChoice : '')
-      }}>
-        <label>Tu luchador<select value={choice} onChange={event => {
-          setChoice(event.target.value)
-          if (rivalChoice === event.target.value) setRivalChoice('')
-        }}>{canvasFighters.map(item => <option key={item.id} value={item.id}>{heroName(item)}</option>)}</select></label>
-        {modal === 'play' && <label>Rival<select value={rivalChoice} onChange={event => setRivalChoice(event.target.value)}>
-          <option value="">Maniquí de entrenamiento</option>
-          {canvasFighters.filter(item => item.id !== choice).map(item => <option key={item.id} value={item.id}>{heroName(item)}</option>)}
-        </select></label>}
-        <button className="button primary" type="submit"><Swords size={18} /> Entrar a la arena</button>
-      </form> : <div className="dialog-form">
-        <p>Añade un sprite a un personaje para llevarlo a la arena.</p>
-        <button className="button primary" onClick={() => fighters.length ? openEditor(fighters[0]) : showNew()}>
-          <Plus size={18} /> {fighters.length ? 'Abrir editor' : 'Crear personaje'}
-        </button>
-      </div>}
-    </Dialog>}
     {modal === 'settings' && <Dialog title="Configuración" onClose={() => setModal(null)}>
       <div className="dialog-form">
         <label>Volumen general <output>{settings.volume}%</output><input type="range" min="0" max="100" value={settings.volume} onChange={event => changeSettings({ ...settings, volume: Number(event.target.value) })} /></label>
@@ -248,7 +205,7 @@ export function App() {
       </div>
     </Dialog>}
     {modal === 'delete' && fighter && <Dialog title="Eliminar personaje" onClose={() => setModal(null)}>
-      <div className="dialog-form"><p>Se eliminará «{heroName(fighter)}» de esta biblioteca.</p>
+      <div className="dialog-form"><p>Se eliminará «{fighterName(fighter)}» de esta biblioteca.</p>
         <div className="dialog-actions">
           <button className="button" onClick={() => setModal(null)}>Cancelar</button>
           <button className="button danger" onClick={() => {
@@ -268,15 +225,10 @@ export function App() {
     void persist(() => saveSettings(next))
   }
 
-  function library(full: boolean) {
-    return <section className="library" aria-labelledby="library-title">
-      <div className="section-head">
-        <div>
-          <h2 id="library-title">{full ? 'Personajes' : 'Tus personajes'}</h2>
-          <p>Crea, edita y administra tus luchadores.</p>
-        </div>
-        {full ? <button className="button" onClick={() => imported.current?.click()}><FolderOpen size={17} /> Importar personaje</button>
-          : <button className="text-button library-link" onClick={() => setView('library')}>Ver biblioteca <ArrowRight size={17} /></button>}
+  function library() {
+    return <section className="library" aria-label="Tu biblioteca de personajes">
+      <div className="library-toolbar">
+        <button className="button" onClick={() => imported.current?.click()}><FolderOpen size={17} /> Importar personaje</button>
       </div>
       <div className={'fighter-grid' + (!fighters.length ? ' empty-grid' : '')}>
         <button className="new-fighter" disabled={!ready} onClick={showNew}>
@@ -289,20 +241,20 @@ export function App() {
           <div><strong>Tu biblioteca está vacía</strong><p>Empieza con un personaje nuevo o importa un archivo .fighter.</p></div>
           <button className="icon-button help-icon" aria-label="Importar personaje" title="Importar personaje" onClick={() => imported.current?.click()}><ImagePlus size={19} /></button>
         </div>}
-        {(full ? fighters : fighters.slice(0, 3)).map(item => <article key={item.id} className="fighter-card">
-          <button className="fighter-card-open" onClick={() => openEditor(item)}>{draw(item)}<strong>{heroName(item)}</strong><small>{item.width} × {item.height} · {item.skills.length} habilidades</small></button>
+        {fighters.map(item => <article key={item.id} className="fighter-card">
+          <button className="fighter-card-open" onClick={() => openEditor(item)}><FighterPortrait fighter={item} /><strong>{fighterName(item)}</strong><small>{item.width} × {item.height} · {item.skills.length} habilidades</small></button>
           <div className="fighter-actions">
-            <button className="icon-button" aria-label={'Entrenar con ' + heroName(item)} title="Entrenar" onClick={() => startBattle(item)}><Crosshair size={17} /></button>
-            <button className="icon-button" aria-label={'Duplicar ' + heroName(item)} title="Duplicar" onClick={() => {
-              updateFighter({ ...structuredClone(item), id: id(), name: heroName(item).slice(0, 57) + ' copia' })
+            <button className="icon-button" aria-label={'Entrenar con ' + fighterName(item)} title="Entrenar" onClick={() => startBattle(item)}><Crosshair size={17} /></button>
+            <button className="icon-button" aria-label={'Duplicar ' + fighterName(item)} title="Duplicar" onClick={() => {
+              updateFighter({ ...structuredClone(item), id: id(), name: fighterName(item).slice(0, 57) + ' copia' })
               setNotice('Personaje duplicado')
             }}><Copy size={16} /></button>
-            <button className="icon-button" aria-label={'Exportar ' + heroName(item)} title="Exportar" onClick={() => exportFighter(item)}><ArrowDownToLine size={17} /></button>
-            <button className="icon-button" aria-label={'Eliminar ' + heroName(item)} title="Eliminar" onClick={() => { setSelected(item.id); setModal('delete') }}><Trash2 size={17} /></button>
+            <button className="icon-button" aria-label={'Exportar ' + fighterName(item)} title="Exportar" onClick={() => exportFighter(item)}><ArrowDownToLine size={17} /></button>
+            <button className="icon-button" aria-label={'Eliminar ' + fighterName(item)} title="Eliminar" onClick={() => { setSelected(item.id); setModal('delete') }}><Trash2 size={17} /></button>
           </div>
         </article>)}
       </div>
-      {full && <p className="library-help"><CircleHelp size={15} /> Los archivos .fighter incluyen sprites, animaciones, habilidades y sonidos.</p>}
+      <p className="library-help"><CircleHelp size={15} /> Los archivos .fighter incluyen sprites, animaciones, habilidades y sonidos.</p>
     </section>
   }
 }

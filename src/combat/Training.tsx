@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FastForward, Gauge, KeyRound, MoveHorizontal,
-  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SquarePen, Swords, Target,
+  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SquarePen, Target,
 } from 'lucide-react'
 import { playSound, unlockAudio } from '../audio'
 import { movementStates, type Fighter, type Skill } from '../model'
@@ -163,6 +163,11 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
     function down(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : null
       if (event.repeat || event.metaKey || target?.closest('input, select, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        togglePause()
+        return
+      }
       const named = normalizeKey(event.key)
       if (target?.closest('button') && (named === 'space' || named === 'enter')) return
       const code = normalizeKey(event.code)
@@ -277,12 +282,12 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
   const winner = !view.training && (player.health <= 0 || rival.health <= 0)
   const noDrawing = !posed(fighter)
 
-  return <main className="wrap combat-page">
-    <button className="text-button combat-back" onClick={onExit}><ArrowLeft size={17} /> Volver</button>
-    <div className="combat-titlebar">
-      <div><h1>{opponent ? 'Combate local' : 'Entrenamiento'}</h1><p>Azotea</p></div>
-      <button className="button" onClick={onEdit}><SquarePen size={16} /> Editar personaje</button>
-    </div>
+  return <main className={'wrap combat-page' + (view.training ? '' : ' combat-local')}>
+    <header className="combat-titlebar">
+      <button className="arcade-back" onClick={onExit}><ArrowLeft size={17} /> Volver</button>
+      <div className="combat-mode-title"><h1>{opponent ? 'Combate local' : 'Entrenamiento'}</h1><span>Azotea</span></div>
+      <button className="button" onClick={onEdit}><SquarePen size={16} /> <span>Editar personaje</span></button>
+    </header>
     <div className="combat-workspace">
       <div className="combat-main">
         <section className="combat-stage" aria-label="Arena">
@@ -290,11 +295,13 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
             <canvas ref={canvas} width={STAGE_WIDTH} height={STAGE_HEIGHT} tabIndex={0} aria-label="Vista del combate" />
             <div className="combat-hud">
               <HudPlayer actor={player} side={0} infinite={false} />
-              <Swords size={21} className="combat-versus" aria-hidden="true" />
+              <span className="combat-versus" aria-hidden="true">VS</span>
               <HudPlayer actor={rival} side={1} infinite={view.training && dummy.infinite} />
             </div>
-            {paused && !winner && <span className="combat-stage-message"><Pause size={14} /> En pausa</span>}
-            {winner && <div className="combat-round-end"><strong>{player.health <= 0 && rival.health <= 0 ? 'Empate' : `Victoria de ${(player.health > 0 ? player : rival).fighter.name}`}</strong><button className="button primary" onClick={() => reset(false)}>Volver a jugar</button></div>}
+            {paused && !winner && <div className="combat-pause-overlay"><strong>En pausa</strong>
+              <button className="button primary" onClick={togglePause}><Play size={16} /> Volver al combate</button>
+            </div>}
+            {winner && <div className="combat-round-end"><strong>{player.health <= 0 && rival.health <= 0 ? 'Empate' : `Victoria de ${(player.health > 0 ? player : rival).fighter.name}`}</strong><button className="button primary" onClick={() => { reset(false); setPaused(false) }}>Volver a jugar</button></div>}
             {noDrawing && !winner && <span className="combat-empty-note">Dibuja un sprite para verlo en la arena.</span>}
             {debug && <div className="combat-legend" aria-label="Leyenda de cajas">
               <span style={{ color: '#ff7887' }}>Impacto</span><span style={{ color: '#91f7a2' }}>Daño recibido</span><span style={{ color: '#8bceff' }}>Empuje</span><span style={{ color: '#dfaaff' }}>Agarre</span><span style={{ color: '#ffe188' }}>Anclaje</span>
@@ -304,14 +311,15 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
             <button className="button combat-transport-play" onClick={togglePause}>
               {paused ? <Play size={16} /> : <Pause size={16} />}{paused ? 'Reanudar' : 'Pausar'}
             </button>
-            <button className="button" title="Avanzar un tick" aria-label="Avanzar un tick" onClick={step} disabled={!paused}><SkipForward size={16} /><span>Un tick</span></button>
+            {view.training && <><button className="button" title="Avanzar un tick" aria-label="Avanzar un tick" onClick={step} disabled={!paused}><SkipForward size={16} /><span>Un tick</span></button>
             <label className="combat-speed" title="Velocidad de simulación"><FastForward size={16} />
               <select aria-label="Velocidad de simulación" value={speed} onChange={event => setSpeed(Number(event.target.value))}>
                 <option value={1}>1×</option><option value={0.5}>0,5×</option><option value={0.25}>0,25×</option>
               </select>
             </label>
             <button className={`button ${debug ? 'combat-selected' : ''}`} aria-pressed={debug} aria-label="Cajas" title="Mostrar cajas de colisión" onClick={() => setDebug(value => !value)}><ScanLine size={16} /><span>Cajas</span></button>
-            <span className="combat-tick" aria-label={`Tick ${view.tick}`}>TICK {String(view.tick).padStart(4, '0')}</span>
+            <span className="combat-tick" aria-label={`Tick ${view.tick}`}>TICK {String(view.tick).padStart(4, '0')}</span></>}
+            {!view.training && <span className="combat-tick"><kbd>Esc</kbd> Pausa</span>}
           </div>
         </section>
         <section className="combat-panel combat-commands" aria-label="Controles de combate">
@@ -332,8 +340,8 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
           {opponent && <div className="combat-skills combat-rival-skills">{renderSkills(rival, 1)}</div>}
         </section>
       </div>
-      <aside className="combat-sidebar">
-        {view.training && <section className="combat-panel">
+      {view.training && <aside className="combat-sidebar">
+        <section className="combat-panel">
           <h2><Target size={17} /> Maniquí</h2>
           <label className="combat-dummy-mode">Comportamiento
             <select value={dummy.mode} onChange={event => setDummy(value => ({ ...value, mode: event.target.value as DummySettings['mode'] }))}>
@@ -344,13 +352,13 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
             <label><input type="checkbox" checked={dummy.infinite} onChange={event => setDummy(value => ({ ...value, infinite: event.target.checked }))} /> Vida infinita</label>
             <label><input type="checkbox" checked={dummy.recover} onChange={event => setDummy(value => ({ ...value, recover: event.target.checked }))} /> Recuperación automática</label>
           </div>
-        </section>}
+        </section>
         <DebugReadout state={view} />
         <div className="combat-reset">
           <button className="button" onClick={() => reset(true)}><MoveHorizontal size={16} /> Reiniciar posiciones</button>
           <button className="button" onClick={() => reset(false)}><RotateCcw size={16} /> Restablecer combate</button>
         </div>
-      </aside>
+      </aside>}
     </div>
   </main>
 }
