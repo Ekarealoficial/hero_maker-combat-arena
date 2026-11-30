@@ -1,0 +1,29 @@
+# Hero Maker · Combat Arena
+
+Crea un luchador pixel art desde el navegador, compón sus ataques y pruébalos contra un maniquí o contra otro personaje creado por un jugador.
+
+## Abrir el juego
+
+Con Node.js 22.12 o posterior:
+
+```sh
+npm ci
+npm run dev
+```
+
+Vite muestra la dirección local en la terminal. Compila la versión estática con `npm run build` y revisa la compilación con `npm run preview`.
+
+## Crear el primer ataque
+
+1. Elige **Crear personaje**, ponle un nombre y dibuja su primer fotograma en **Sprites**.
+2. Añade una caja de tipo **Impacto** en el fotograma que usará el ataque. Extiéndela delante del personaje.
+3. En **Habilidades**, crea una habilidad, asigna la animación y configura la tecla y los ticks activos.
+4. Pulsa **Probar**. Usa **A** y **D** para acercarte al maniquí, **W** para saltar, **F** para bloquear y la tecla que asignaste para atacar. Activa **Cajas** para comprobar el alcance.
+
+El juego guarda la biblioteca automáticamente en IndexedDB. **Exportar** crea un archivo `.fighter` con los recursos del personaje para compartirlo o importarlo en otro navegador. El fondo y los sprites del maniquí están en [public/art](public/art).
+
+## Desarrollo
+
+- `npm test` ejecuta las pruebas de persistencia, edición de píxeles, reloj de animación, colisiones, entradas y habilidades.
+- [ARCHITECTURE.md](ARCHITECTURE.md) describe el motor, los editores y el formato del personaje.
+- [ROADMAP.md](ROADMAP.md) detalla las fases y las ampliaciones previstas.
