@@ -1,7 +1,7 @@
 import { frameAt, type Action, type Box, type Fighter, type Movement, type Skill } from '../model'
 import { trainingDummy } from './dummy'
 import { FLOOR, STAGE_EDGE, STAGE_WIDTH, overlaps, placeBox, spriteScale } from './geometry'
-import { advanceInput, createInput, inputSignal, parseBinding, type Input, type KeyEdge } from './input'
+import { advanceInput, createInput, inputSignal, movementBindings as controls, parseBinding, skillSlotKey, type Input, type KeyEdge } from './input'
 
 export type DummyMode = 'idle' | 'block' | 'jump' | 'move' | 'attack'
 export type DummySettings = { mode: DummyMode; infinite: boolean; recover: boolean }
@@ -46,7 +46,8 @@ export type Actor = {
   usedInput: number
   lastContact: number
   cooldowns: Record<string, number>
-  rankedSkills: readonly Skill[]
+  rankedSkills: readonly { skill: Skill; slot: number }[]
+  useAuthoredBindings: boolean
   input: Input
   authoredHurt: boolean
   authoredPush: boolean
@@ -76,12 +77,7 @@ export type Combat = {
   sounds: { actor: Side; sound: string }[]
 }
 
-const controls = [
-  { left: 'a', right: 'd', up: 'w', down: 's', guard: 'f', run: 'shift' },
-  { left: 'arrowleft', right: 'arrowright', up: 'arrowup', down: 'arrowdown', guard: 'slash', run: 'shift' },
-] as const
-
-function makeActor(fighter: Fighter, index: Side): Actor {
+function makeActor(fighter: Fighter, index: Side, useAuthoredBindings = true): Actor {
   const authored = (kind: Box['kind']) => fighter.animations.some(animation => animation.frames.some(frame => frame.boxes.some(box => box.kind === kind)))
   return {
     fighter, x: STAGE_WIDTH / 2 + (index === 0 ? -75 : 75), y: FLOOR, vx: 0, vy: 0,
@@ -90,19 +86,20 @@ function makeActor(fighter: Fighter, index: Side): Actor {
     hitstun: 0, blockstun: 0, invulnerable: 0, hurtPose: 0, down: 0, rise: 0, land: 0,
     dash: 0, dashDirection: 0, dashInput: 0, usedInput: 0, lastContact: -1000,
     input: createInput(), cooldowns: Object.create(null), authoredHurt: authored('hurt'), authoredPush: authored('push'),
-    rankedSkills: [...fighter.skills].sort((a, b) => b.priority - a.priority || parseBinding(b.keys, b.trigger).length - parseBinding(a.keys, a.trigger).length),
+    rankedSkills: fighter.skills.map((skill, slot) => ({ skill, slot })).sort((a, b) => b.skill.priority - a.skill.priority || parseBinding(b.skill.keys, b.skill.trigger).length - parseBinding(a.skill.keys, a.skill.trigger).length),
+    useAuthoredBindings,
   }
 }
 
-export function createCombat(fighter: Fighter, opponent?: Fighter): Combat {
-  return { actors: [makeActor(fighter, 0), makeActor(opponent ?? trainingDummy, 1)], training: !opponent, tick: 0, hitstop: 0, sounds: [] }
+export function createCombat(fighter: Fighter, opponent?: Fighter, secondUsesSlots = false): Combat {
+  return { actors: [makeActor(fighter, 0), makeActor(opponent ?? trainingDummy, 1, !secondUsesSlots)], training: !opponent, tick: 0, hitstop: 0, sounds: [] }
 }
 
 export function resetCombatPositions(combat: Combat): Combat {
   return {
     ...combat,
     actors: combat.actors.map((actor, index) => {
-      const fresh = makeActor(actor.fighter, index as Side)
+      const fresh = makeActor(actor.fighter, index as Side, actor.useAuthoredBindings)
       return { ...fresh, health: actor.health, energy: actor.energy, cooldowns: actor.cooldowns, lastContact: actor.lastContact }
     }) as [Actor, Actor],
     hitstop: 0,
@@ -162,11 +159,13 @@ function motion(actor: Actor, state: Movement) {
 function startSkill(actor: Actor) {
   const canAct = actor.health > 0 && !actor.hitstun && !actor.blockstun && !actor.down && !actor.rise
   if (!canAct) return
-  for (const skill of actor.rankedSkills) {
+  for (const { skill, slot } of actor.rankedSkills) {
     if (actor.attack && (actor.attack.tick < actor.attack.skill.startup + actor.attack.skill.active || skill.priority <= actor.attack.skill.priority)) continue
     if (actor.cooldowns[skill.id] > 0 || actor.energy < skill.energy) continue
     if (skill.condition !== 'any' && (skill.condition === 'ground') !== grounded(actor)) continue
-    const source = inputSignal(actor.input, skill.keys, skill.trigger)
+    const slotted = slot < 8 ? inputSignal(actor.input, skillSlotKey(slot), 'press') : undefined
+    const authored = actor.useAuthoredBindings ? inputSignal(actor.input, skill.keys, skill.trigger) : undefined
+    const source = slotted && slotted.id > (authored?.id ?? 0) ? slotted : authored
     if (!source || source.id <= actor.usedInput) continue
     actor.usedInput = source.id
     actor.energy -= skill.energy

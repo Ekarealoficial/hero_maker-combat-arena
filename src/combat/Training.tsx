@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FastForward, Gauge, KeyRound, MoveHorizontal,
-  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SquarePen, Target,
+  Pause, Play, RotateCcw, ScanLine, Shield, SkipForward, SlidersHorizontal, SquarePen, Target,
 } from 'lucide-react'
-import { playSound, unlockAudio } from '../audio'
+import { unlockAudio } from '../audio'
+import { createCombatAudio } from './combatAudio'
 import { movementStates, type Fighter, type Skill } from '../model'
 import { STAGE_HEIGHT, STAGE_WIDTH } from './geometry'
 import { normalizeKey, parseBinding, type KeyEdge } from './input'
@@ -17,7 +18,6 @@ import './combat.css'
 type Props = { fighter: Fighter; opponent?: Fighter; onExit: () => void; onEdit: () => void; volume: number; reducedMotion: boolean }
 type Side = 0 | 1
 
-type AudioPlayback = { stop: () => void; side: Side; owner: number; loop: boolean }
 const printNumber = (value: number) => Number(value.toFixed(1)).toLocaleString('es')
 const playerKeys = ['a', 'd', 'w', 's', 'f', 'shift']
 const rivalKeys = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'slash', 'shift']
@@ -80,10 +80,11 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
   const [paused, setPaused] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [debug, setDebug] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [dummy, setDummy] = useState<DummySettings>(defaultDummySettings)
   const options = useRef({ paused, speed, debug, dummy, volume, reducedMotion })
   options.current = { paused, speed, debug, dummy, volume, reducedMotion }
-  const audio = useRef({ epoch: 0, active: new Set<AudioPlayback>() })
+  const [audio] = useState(() => createCombatAudio(() => state.current, () => options.current.volume))
 
   function press(owner: string, side: Side, keys: readonly string[]) {
     if (!keys.length || keyOwners.current.has(owner)) return
@@ -109,50 +110,17 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
     for (const owner of keyOwners.current.keys()) release(owner)
   }
 
-  function stopAudio() {
-    audio.current.epoch += 1
-    for (const sound of audio.current.active) sound.stop()
-    audio.current.active.clear()
-  }
-
   function advance() {
     const current = stepCombat(state.current, keyQueue.current, options.current.dummy)
     state.current = current
     keyQueue.current = [[], []]
-    const registry = audio.current
-    for (const playing of registry.active) {
-      const actor = current.actors[playing.side]
-      if (playing.loop && (!actor.attack || actor.usedInput !== playing.owner)) {
-        playing.stop()
-        registry.active.delete(playing)
-      }
-    }
-    for (const event of current.sounds) {
-      const actor = current.actors[event.actor]
-      const sound = actor.fighter.sounds.find(item => item.id === event.sound)
-      if (!sound || !options.current.volume) continue
-      const epoch = registry.epoch
-      const owner = actor.usedInput
-      void playSound(sound, options.current.volume).then(stop => {
-        const latest = state.current.actors[event.actor]
-        if (epoch !== registry.epoch || (sound.loop && (!latest.attack || latest.usedInput !== owner))) {
-          stop()
-          return
-        }
-        if (registry.active.size >= 32) {
-          const oldest = registry.active.values().next().value
-          oldest?.stop()
-          if (oldest) registry.active.delete(oldest)
-        }
-        registry.active.add({ stop, side: event.actor, owner, loop: sound.loop })
-      }).catch(() => undefined)
-    }
+    audio.update(current)
   }
 
   function reset(positionsOnly: boolean) {
     keyOwners.current.clear()
     keyQueue.current = [[], []]
-    stopAudio()
+    audio.stop()
     state.current = positionsOnly ? resetCombatPositions(state.current) : createCombat(fighter, opponent)
     setView(state.current)
   }
@@ -218,7 +186,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
     request = requestAnimationFrame(present)
     return () => {
       cancelAnimationFrame(request)
-      stopAudio()
+      audio.stop()
     }
   }, [])
 
@@ -282,7 +250,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
   const winner = !view.training && (player.health <= 0 || rival.health <= 0)
   const noDrawing = !posed(fighter)
 
-  return <main className={'wrap combat-page' + (view.training ? '' : ' combat-local')}>
+  return <main className={'wrap combat-page' + (view.training ? ' combat-practice' : ' combat-local')} data-tools-open={toolsOpen}>
     <header className="combat-titlebar">
       <button className="arcade-back" onClick={onExit}><ArrowLeft size={17} /> Volver</button>
       <div className="combat-mode-title"><h1>{opponent ? 'Combate local' : 'Entrenamiento'}</h1><span>Azotea</span></div>
@@ -295,7 +263,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
             <canvas ref={canvas} width={STAGE_WIDTH} height={STAGE_HEIGHT} tabIndex={0} aria-label="Vista del combate" />
             <div className="combat-hud">
               <HudPlayer actor={player} side={0} infinite={false} />
-              <span className="combat-versus" aria-hidden="true">VS</span>
+              {view.training ? <Target className="combat-target" size={32} aria-hidden="true" /> : <span className="combat-versus" aria-hidden="true">VS</span>}
               <HudPlayer actor={rival} side={1} infinite={view.training && dummy.infinite} />
             </div>
             {paused && !winner && <div className="combat-pause-overlay"><strong>En pausa</strong>
@@ -318,6 +286,10 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
               </select>
             </label>
             <button className={`button ${debug ? 'combat-selected' : ''}`} aria-pressed={debug} aria-label="Cajas" title="Mostrar cajas de colisión" onClick={() => setDebug(value => !value)}><ScanLine size={16} /><span>Cajas</span></button>
+            <button type="button" className="button combat-lab-toggle" aria-label="Herramientas de entrenamiento"
+              aria-expanded={toolsOpen} aria-controls="training-lab" onClick={() => setToolsOpen(open => !open)}>
+              <SlidersHorizontal size={16} /> <span>Laboratorio</span>
+            </button>
             <span className="combat-tick" aria-label={`Tick ${view.tick}`}>TICK {String(view.tick).padStart(4, '0')}</span></>}
             {!view.training && <span className="combat-tick"><kbd>Esc</kbd> Pausa</span>}
           </div>
@@ -340,7 +312,7 @@ export function Training({ fighter, opponent, onExit, onEdit, volume, reducedMot
           {opponent && <div className="combat-skills combat-rival-skills">{renderSkills(rival, 1)}</div>}
         </section>
       </div>
-      {view.training && <aside className="combat-sidebar">
+      {view.training && toolsOpen && <aside id="training-lab" className="combat-sidebar">
         <section className="combat-panel">
           <h2><Target size={17} /> Maniquí</h2>
           <label className="combat-dummy-mode">Comportamiento

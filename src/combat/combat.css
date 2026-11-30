@@ -99,3 +99,18 @@
   .combat-legend { gap: 5px; right: 5px; bottom: 4px; font-size: .48rem; }
   .combat-sidebar { grid-template-columns: minmax(0, 1fr); }
 }
+
+.combat-practice {
+  width: min(1530px, calc(100% - 32px));
+}
+.combat-practice[data-tools-open=false] { width: min(1530px, calc(100% - 32px), max(760px, calc((100svh - 105px) * 2.08))); }
+.combat-practice[data-tools-open=false] .combat-workspace { grid-template-columns: minmax(0, 1fr); }
+.combat-practice .combat-stage { border-top: 2px solid #9f89db; border-radius: 2px; }
+.combat-practice .combat-mode-title h1 { transform: skewX(-6deg); }
+.combat-practice .combat-commands { background: #171120; border-radius: 2px; }
+.combat-target { color: #c9b2ff; }
+.combat-transport .combat-lab-toggle[aria-expanded=true] { border-color: #b198e2; color: #eedaff; background: #3c2d52; }
+@media (max-width: 540px) {
+  .combat-practice, .combat-practice[data-tools-open=false] { width: calc(100% - 20px); }
+  .combat-target { width: 20px; }
+}

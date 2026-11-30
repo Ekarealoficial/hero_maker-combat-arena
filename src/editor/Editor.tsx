@@ -1,27 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy,
-  Crosshair, Film, Footprints, Gamepad2, Info, Layers3, Pause, Play, Plus, Save, SlidersHorizontal,
+  Check, Crosshair, Film, Footprints, Gamepad2, Hammer, Info, Layers3, Pause, Play, Plus, Save, Scan, SlidersHorizontal,
   Swords, Trash2, Upload, Volume2, Zap,
 } from 'lucide-react'
 import { playSound } from '../audio'
 import { download, paintFrame, readData, readPortrait } from '../files'
-import { frameAt, id, makeAnimation, makeFrame, makeLayer, movementStates, resizeFighterCanvas, type Animation, type Fighter, type Frame, type Movement, type Sound, type Stats } from '../model'
+import { frameAt, id, makeAnimation, makeFrame, makeLayer, movementStates, resizeFighterCanvas, type Animation, type BoxKind, type Fighter, type Frame, type Movement, type Sound, type Stats } from '../model'
 import { PixelEditor } from './PixelEditor'
-import { Field, NumberField } from './fields'
-import { Skills } from './Skills'
+import { Field, FramePreview, NumberField } from './fields'
+import { getSkillSetup, Skills } from './Skills'
 import './editor.css'
 
 type Props = {
   fighter: Fighter; onChange: (value: Fighter) => void; onBack: () => void; onTest: () => void;
   onExport: () => void; onError: (message: string) => void; saveState: string; volume: number;
 }
-const tabs = [
-  ['info', 'Información', Info], ['stats', 'Estadísticas', SlidersHorizontal], ['sprites', 'Sprites', Layers3],
-  ['animation', 'Animaciones', Film], ['movement', 'Movimiento', Footprints], ['skills', 'Habilidades', Swords],
-  ['effects', 'Efectos', Zap], ['sounds', 'Sonidos', Volume2], ['controls', 'Controles', Gamepad2], ['test', 'Pruebas', Crosshair],
+const workbenchTabs = [
+  ['sprites', 'Sprites', Layers3], ['boxes', 'Cajas', Scan], ['animation', 'Animaciones', Film],
+  ['movement', 'Movimiento', Footprints], ['skills', 'Habilidades', Swords], ['test', 'Pruebas', Crosshair],
 ] as const
-type Tab = typeof tabs[number][0]
+const settingsTabs = [
+  ['info', 'Información', Info], ['stats', 'Estadísticas', SlidersHorizontal],
+  ['controls', 'Controles', Gamepad2], ['effects', 'Efectos', Zap], ['sounds', 'Sonidos', Volume2],
+] as const
+type Tab = (typeof workbenchTabs | typeof settingsTabs)[number][0]
 
 const statFields: { key: Exclude<keyof Stats, 'facing'>; label: string; min: number; max: number; step?: number }[] = [
   { key: 'health', label: 'Vida máxima', min: 1, max: 10_000 },
@@ -41,6 +44,10 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
   const latestFighter = useRef(fighter)
   latestFighter.current = fighter
   const [tab, setTab] = useState<Tab>('sprites')
+  const [selectedSkill, setSelectedSkill] = useState('')
+  const [pixelFocus, setPixelFocus] = useState<{ tool: 'box' | 'pencil'; sequence: number; kind?: BoxKind }>()
+  const settings = useRef<HTMLDetailsElement>(null)
+  const timeline = useRef<HTMLElement>(null)
   const [animationId, setAnimationId] = useState(fighter.animations[0]?.id ?? '')
   const [frameId, setFrameId] = useState(fighter.animations[0]?.frames[0]?.id ?? '')
   const [playing, setPlaying] = useState(false)
@@ -55,7 +62,20 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
   const index = animation.frames.indexOf(frame)
   const totalTicks = animation.frames.reduce((total, item) => total + item.ticks, 0)
   const playFrame = tab === 'animation' ? frameAt(animation, tick) ?? frame : frame
-  const hasArtwork = fighter.animations.some(item => item.frames.some(item => item.layers.some(layer => layer.image)))
+  const spritesTab = tab === 'sprites' || tab === 'boxes'
+  const hasArtwork = fighter.animations.some(clip => clip.frames.some(frame => frame.layers.some(layer => layer.image && layer.visible && layer.opacity > 0)))
+  const hasImpact = fighter.animations.some(clip => clip.frames.some(frame => frame.boxes.some(box => box.kind === 'hit' && box.w > 0 && box.h > 0)))
+  const hasSkill = fighter.skills.some(skill => {
+    const setup = getSkillSetup(fighter, skill)
+    return setup.hasInput && setup.hasImpact && setup.hasActiveWindow
+  })
+  const route = [
+    { tab: 'sprites', name: 'Dibuja un sprite', hint: 'Pinta o importa un PNG', done: hasArtwork, icon: Layers3 },
+    { tab: 'boxes', name: 'Marca el impacto', hint: 'Añade una caja de impacto', done: hasImpact, icon: Scan },
+    { tab: 'skills', name: 'Asigna un ataque', hint: 'Vincula animación y tecla', done: hasSkill, icon: Swords },
+    { tab: 'test', name: 'Entra a la arena', hint: 'Practica con el maniquí', icon: Gamepad2 },
+  ] as const
+  const nextStep = route.find(step => !('done' in step) || !step.done)?.tab
 
   useEffect(() => {
     if (!playing) return
@@ -180,48 +200,112 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
     } catch (error) { onError(error instanceof Error ? error.message : 'Error al exportar la lámina.') }
   }
 
-  function switchTab(value: Tab) {
+  function switchTab(value: Tab, kind?: BoxKind) {
     setPlaying(false)
     setTab(value)
+    setAnimationMenu(false)
+    if (settings.current?.open) {
+      if (settings.current.contains(document.activeElement)) settings.current.querySelector('summary')?.focus()
+      settings.current.open = false
+    }
+    if (value === 'boxes' || value === 'sprites') {
+      setPixelFocus(previous => ({ tool: value === 'boxes' ? 'box' : 'pencil', sequence: (previous?.sequence ?? 0) + 1, kind }))
+    }
   }
 
+  function editSkillHitbox(clip: Animation, focusFrame?: Frame) {
+    selectAnimation(clip)
+    if (focusFrame) {
+      setFrameId(focusFrame.id)
+      const frameIndex = clip.frames.indexOf(focusFrame)
+      setTick(clip.frames.slice(0, frameIndex).reduce((sum, item) => sum + item.ticks, 0))
+    }
+    switchTab('boxes', 'hit')
+  }
+
+  const activeSetting = settingsTabs.find(([key]) => key === tab)
+
   return <main className="editor">
-    <div className="editor-header">
+    <header className="editor-header">
       <div className="editor-heading">
-        <button className="icon-button" aria-label="Volver a personajes" title="Volver a personajes" onClick={onBack}><ArrowLeft size={20} /></button>
-        <div><span className="editor-overline">EDITOR DE PERSONAJES</span><h1>{fighter.name.trim() || 'Sin nombre'}</h1></div>
+        <button className="icon-button forge-back" aria-label="Volver a personajes" title="Volver a personajes" onClick={onBack}><ArrowLeft size={21} /></button>
+        <span className="forge-emblem" aria-hidden="true"><Hammer size={24} /></span>
+        <div className="forge-identity"><span className="editor-overline">FORJA DE PERSONAJES</span><h1>{fighter.name.trim() || 'Sin nombre'}</h1></div>
       </div>
       <div className="editor-header-actions">
         <span className="save-state" role="status"><Save size={14} /> {saveState}</span>
-        <button className="button" onClick={onExport}><ArrowDownToLine size={17} /> Exportar</button>
-        <button className="button primary" onClick={onTest}><Play size={16} /> Probar</button>
+        <button className="button forge-export" aria-label="Exportar" title="Exportar personaje" onClick={onExport}><ArrowDownToLine size={17} /> Exportar</button>
+        <button className="button primary forge-play" onClick={onTest}><Play size={16} fill="currentColor" /> Probar</button>
       </div>
-    </div>
+    </header>
     <nav className="editor-nav" aria-label="Herramientas del personaje">
-      {tabs.map(([key, label, Icon]) => <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => switchTab(key)}><Icon size={16} /> {label}</button>)}
+      <div className="forge-workbench-tabs">
+        {workbenchTabs.map(([key, label, Icon]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => switchTab(key)}>
+          <Icon size={18} aria-hidden="true" /> <span>{label}</span>
+        </button>)}
+      </div>
+      <details ref={settings} className="forge-settings">
+        <summary aria-current={activeSetting ? 'page' : undefined}><SlidersHorizontal size={17} /><span>Ajustes</span><ChevronDown size={14} /></summary>
+        <div className="forge-settings-menu">
+          {settingsTabs.map(([key, label, Icon]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => switchTab(key)}>
+            <Icon size={17} aria-hidden="true" /> <span>{label}</span>
+          </button>)}
+        </div>
+      </details>
     </nav>
 
-    {(tab === 'sprites' || tab === 'animation') && <>
-      {tab === 'sprites' ? <PixelEditor fighter={fighter} frame={frame} previous={animation.frames[index - 1]} next={animation.frames[index + 1]}
-        onFrame={editFrame} onResize={(width, height) => onChange(resizeFighterCanvas(fighter, width, height))} onPortrait={image => patch({ portrait: image })}
-        onImportFrames={importFrames} onExportSheet={() => void exportSheet()} />
+    <details className="forge-route" aria-label="Ruta de creación" open
+      style={{ backgroundImage: `linear-gradient(95deg, #1b1326 8%, #201630de 56%, #150e24a0), url("${import.meta.env.BASE_URL}art/forge.webp")` }}>
+      <summary>
+        <span className="route-title">Tu primer combate</span>
+        <span className="route-progress">{Number(hasArtwork) + Number(hasImpact) + Number(hasSkill)}/3 preparativos</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div className="forge-steps">
+        {route.map(step => {
+          const complete = 'done' in step && step.done
+          const Icon = step.icon
+          return <button type="button" className="forge-step" key={step.tab} data-step={step.tab} data-complete={complete} data-next={nextStep === step.tab}
+            onClick={() => step.tab === 'test' ? onTest() : switchTab(step.tab, step.tab === 'boxes' ? 'hit' : undefined)}>
+            <span className="forge-step-icon">{complete ? <Check size={19} aria-label="Completado" /> : <Icon size={19} aria-hidden="true" />}</span>
+            <span><strong>{step.name}</strong><small>{step.hint}</small></span>
+            <ArrowRight className="forge-step-arrow" size={15} aria-hidden="true" />
+          </button>
+        })}
+      </div>
+    </details>
+
+    {(spritesTab || tab === 'animation') && <>
+      {spritesTab ? <>
+        <div className="forge-canvas-heading">
+          <h2>{tab === 'boxes' ? 'Cajas del fotograma' : 'Taller de sprites'}</h2>
+          {tab === 'boxes' && <p><b>Impacto</b> daña al rival. <b>Vulnerable</b> recibe el golpe.</p>}
+          <button type="button" className="text-button" onClick={() => timeline.current?.focus()}><Film size={15} /> Fotogramas <ChevronDown size={15} /></button>
+        </div>
+        <PixelEditor fighter={fighter} frame={frame} previous={animation.frames[index - 1]} next={animation.frames[index + 1]} focus={pixelFocus}
+          onFrame={editFrame} onResize={(width, height) => onChange(resizeFighterCanvas(fighter, width, height))} onPortrait={image => patch({ portrait: image })}
+          onImportFrames={importFrames} onExportSheet={() => void exportSheet()} />
+      </>
         : <div className="editor-panel animation-panel">
           <div className="animation-preview"><FramePreview fighter={fighter} frame={playFrame} boxed /></div>
           <div className="animation-controls">
-            <h2>Editar animación</h2>
+            <span className="editor-overline">VISTA PREVIA · {animation.frames.length} {animation.frames.length === 1 ? 'FOTOGRAMA' : 'FOTOGRAMAS'}</span>
+            <h2>{animation.name || 'Sin nombre'}</h2>
             <Field label="Nombre"><input maxLength={64} value={animation.name} onChange={event => editAnimation({ ...animation, name: event.target.value })} /></Field>
             <Field label="Velocidad de vista previa"><select value={speed} onChange={event => { playFrom.current = tick; setSpeed(Number(event.target.value)) }}>
               <option value={0.25}>0,25×</option><option value={0.5}>0,5×</option><option value={1}>1×</option><option value={2}>2×</option>
             </select></Field>
             <label className="editor-check"><input type="checkbox" checked={animation.loop} onChange={event => editAnimation({ ...animation, loop: event.target.checked })} /> Reproducir en bucle</label>
             <div className="editor-row">
-              <button className="button" onClick={() => switchTab('sprites')}><Layers3 size={16} /> Editar sprite y cajas</button>
+              <button className="button" onClick={() => switchTab('sprites')}><Layers3 size={16} /> Editar sprite</button>
+              <button className="button" onClick={() => switchTab('boxes')}><Scan size={16} /> Editar cajas</button>
               <button className="button danger" disabled={fighter.animations.length < 2} onClick={removeAnimation}><Trash2 size={16} /> Quitar animación</button>
             </div>
           </div>
         </div>}
-      <section className="timeline" aria-label="Línea de tiempo">
+      <section className="timeline" tabIndex={-1} ref={timeline} aria-label="Línea de tiempo">
         <div className="timeline-bar">
+          <h2><Film size={16} aria-hidden="true" /> Fotogramas</h2>
           <div className="timeline-group">
             <div className="animation-switch">
               <button className="button" aria-expanded={animationMenu} onClick={() => setAnimationMenu(!animationMenu)}><Film size={16} /><span>{animation.name || 'Sin nombre'}</span><ChevronDown size={15} /></button>
@@ -242,7 +326,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
                   setTab('animation')
                 }
               }}>{playing ? <Pause size={18} /> : <Play size={18} />}</button>
-            <span className="tick-counter">{totalTicks} ticks</span>
+            <span className="tick-counter">{animation.frames.length} {animation.frames.length === 1 ? 'cuadro' : 'cuadros'} · {totalTicks} t</span>
           </div>
           <div className="timeline-group timeline-edit">
             <button className="icon-button" onClick={() => shiftFrame(index, index - 1)} disabled={index === 0} title="Mover antes" aria-label="Mover antes"><ChevronLeft size={17} /></button>
@@ -264,7 +348,7 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
             <span>{String(slot + 1).padStart(2, '0')} <small>{item.ticks} t</small></span>
           </button>)}
           <button className="frame-card frame-add" aria-label="Añadir fotograma" title="Añadir fotograma" onClick={() => insertFrame(makeFrame())}
-            disabled={animation.frames.length >= 120}><Plus size={19} /></button>
+            disabled={animation.frames.length >= 120}><Plus size={19} /><span>Añadir</span></button>
         </div>
         <div className="timeline-duration">
           {tab === 'animation' && <Field label={'Recorrer animación · tick ' + tick}>
@@ -317,52 +401,30 @@ export function Editor({ fighter, onChange, onBack, onTest, onExport, onError, s
         </Field>)}
       </div>
     </section>}
-    {(tab === 'skills' || tab === 'controls' || tab === 'effects') && <Skills fighter={fighter} onChange={skills => patch({ skills })} mode={tab} />}
+    {(tab === 'skills' || tab === 'controls' || tab === 'effects') && <Skills fighter={fighter} onChange={skills => patch({ skills })} mode={tab}
+      selected={selectedSkill} onSelect={setSelectedSkill} defaultAnimation={animation.id} onEditHitbox={editSkillHitbox} />}
     {tab === 'sounds' && <SoundEditor fighter={fighter} volume={volume} onChange={sounds => patch({ sounds })} onError={onError} />}
-    {tab === 'test' && <section className="editor-panel editor-fields">
-      <h2>Entrenamiento</h2>
-      <p>{hasArtwork ? 'Prueba los movimientos de tu personaje y revisa las colisiones contra un maniquí.' : 'Dibuja o importa un sprite para ver a tu personaje en la arena.'}</p>
-      <div className="editor-row">
-        <button className="button primary" onClick={onTest}><Crosshair size={18} /> Entrar al entrenamiento</button>
-        <button className="button" onClick={() => switchTab('skills')}>Editar habilidades <ArrowRight size={17} /></button>
+    {tab === 'test' && <section className="editor-panel forge-training">
+      <div className="forge-training-stage">
+        <Crosshair size={40} aria-hidden="true" />
+        <h2>Entrenamiento</h2>
+        <p>Prueba tu personaje contra un maniquí.</p>
+        <button className="button primary" onClick={onTest}><Play size={18} fill="currentColor" /> Entrar al entrenamiento</button>
+      </div>
+      <div className="editor-fields">
+        <h2>Antes de entrar</h2>
+        <ul className="forge-checks">
+          {route.filter(step => 'done' in step).map(step => <li key={step.tab}>
+            <button type="button" onClick={() => switchTab(step.tab, step.tab === 'boxes' ? 'hit' : undefined)}>
+              {'done' in step && step.done ? <Check size={16} className="forge-done" aria-label="Completado" /> : <step.icon size={16} aria-hidden="true" />}
+              {step.name}<ArrowRight size={15} />
+            </button>
+          </li>)}
+        </ul>
+        <div className="forge-training-keys"><span><kbd>A</kbd> <kbd>D</kbd> Mover</span><span><kbd>W</kbd> Saltar</span><span><kbd>F</kbd> Bloquear</span></div>
       </div>
     </section>}
   </main>
-}
-
-function FramePreview({ fighter, frame, boxed = false }: { fighter: Fighter; frame: Frame; boxed?: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const target = canvas.current
-    if (!target) return
-    const buffer = document.createElement('canvas')
-    buffer.width = fighter.width
-    buffer.height = fighter.height
-    const ctx = buffer.getContext('2d')!
-    let current = true
-    void paintFrame(ctx, frame, fighter.width, fighter.height).catch(() => undefined).then(() => {
-      if (!current) return
-      if (boxed) {
-        const colors = { hit: '#fa5758', hurt: '#5de19a', push: '#5da9f7', grab: '#c586f3', anchor: '#ffe46a' }
-        for (const box of frame.boxes) {
-          ctx.strokeStyle = colors[box.kind]
-          ctx.lineWidth = 0.4
-          if (box.shape === 'ellipse') {
-            ctx.beginPath()
-            ctx.ellipse(box.x + box.w / 2, box.y + box.h / 2, box.w / 2, box.h / 2, 0, 0, Math.PI * 2)
-            ctx.stroke()
-          } else {
-            ctx.strokeRect(box.x, box.y, box.w, box.h)
-          }
-        }
-      }
-      const screen = target.getContext('2d')!
-      screen.clearRect(0, 0, target.width, target.height)
-      screen.drawImage(buffer, 0, 0)
-    })
-    return () => { current = false }
-  }, [fighter.width, fighter.height, boxed, frame])
-  return <canvas className="frame-preview" ref={canvas} width={fighter.width} height={fighter.height} aria-label="Vista previa del fotograma" />
 }
 
 const audioTypes: Record<string, string> = {

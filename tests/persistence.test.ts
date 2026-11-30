@@ -43,6 +43,7 @@ describe('fighter files', () => {
   })
 
   it.each([
+    ['personaje sin animaciones', (fighter: Fighter) => { fighter.animations = [] }],
     ['dimensiones imposibles', (fighter: Fighter) => { fighter.width = 0 }],
     ['duración cero de fotograma', (fighter: Fighter) => { fighter.animations[0].frames[0].ticks = 0 }],
     ['opacidad fuera del intervalo', (fighter: Fighter) => { fighter.animations[0].frames[0].layers[0].opacity = 4 }],

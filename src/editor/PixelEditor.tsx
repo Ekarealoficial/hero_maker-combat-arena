@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent, PointerEvent } from 'react'
 import {
-  ArrowDown, ArrowUp, Circle, Copy, Download, Eraser, Eye, EyeOff, FlipHorizontal2,
+  ArrowDown, ArrowUp, Blend, Circle, Copy, Download, Eraser, Eye, EyeOff, FlipHorizontal2,
   FlipVertical2, Grid2X2, Hand, Image, ImageDown, Layers, Minus, PaintBucket, Pencil,
   Pipette, Plus, Redo2, RotateCw, Scan, Square, SquareDashed, Trash2, Undo2, Upload,
-  Images, ClipboardPaste, X,
+  Images, ClipboardPaste, Replace, X,
 } from 'lucide-react'
 import { download, loadImage, paintFrame, readData, readPortrait } from '../files'
 import { id, makeLayer } from '../model'
 import type { Box, BoxKind, Fighter, Frame, Layer } from '../model'
-import { floodFill, rasterLine, rectFromPoints, sheetCells } from './pixelTools'
-import type { PixelRect, Point, Rgba } from './pixelTools'
+import { ditherAt, floodFill, mirrorPoints, rasterBrush, rasterLine, rasterShape, rectFromPoints, replaceColor, sheetCells } from './pixelTools'
+import type { BrushTip, PixelRect, Point, Rgba, Symmetry } from './pixelTools'
 import './pixel.css'
 
 type Props = {
@@ -23,24 +23,34 @@ type Props = {
   onPortrait: (image: string) => void
   onImportFrames: (images: string[], width: number, height: number) => void
   onExportSheet: () => void
+  focus?: { tool: 'box' | 'pencil'; sequence: number; kind?: BoxKind }
 }
 
 const tools = {
-  pencil: { name: 'Lápiz', key: 'B', Icon: Pencil },
-  eraser: { name: 'Goma de borrar', key: 'E', Icon: Eraser },
-  fill: { name: 'Bote de pintura', key: 'G', Icon: PaintBucket },
-  picker: { name: 'Cuentagotas', key: 'I', Icon: Pipette },
-  line: { name: 'Línea', key: 'L', Icon: Minus },
-  rect: { name: 'Rectángulo', key: 'R', Icon: Square },
-  ellipse: { name: 'Elipse', key: 'O', Icon: Circle },
-  select: { name: 'Selección', key: 'S', Icon: SquareDashed },
-  pan: { name: 'Desplazar lienzo', key: 'H', Icon: Hand },
-  box: { name: 'Editar cajas', key: 'K', Icon: Scan },
+  pencil: { name: 'Lápiz', label: 'Lápiz', key: 'B', Icon: Pencil },
+  eraser: { name: 'Goma de borrar', label: 'Goma', key: 'E', Icon: Eraser },
+  fill: { name: 'Bote de pintura', label: 'Relleno', key: 'G', Icon: PaintBucket },
+  picker: { name: 'Cuentagotas', label: 'Muestra', key: 'I', Icon: Pipette },
+  dither: { name: 'Trama de píxeles', label: 'Trama', key: 'T', Icon: Blend },
+  replace: { name: 'Reemplazar color', label: 'Cambiar', key: 'C', Icon: Replace },
+  line: { name: 'Línea', label: 'Línea', key: 'L', Icon: Minus },
+  rect: { name: 'Rectángulo', label: 'Rect.', key: 'R', Icon: Square },
+  ellipse: { name: 'Elipse', label: 'Elipse', key: 'O', Icon: Circle },
+  select: { name: 'Selección', label: 'Selección', key: 'S', Icon: SquareDashed },
+  pan: { name: 'Desplazar lienzo', label: 'Mover', key: 'H', Icon: Hand },
+  box: { name: 'Editar cajas', label: 'Cajas', key: 'K', Icon: Scan },
 } as const
 
 type Tool = keyof typeof tools
-type PaintTool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse'
-type PixelGesture = { type: 'paint'; tool: PaintTool; start: Point; last: Point; context: CanvasRenderingContext2D; source: HTMLCanvasElement; layerId: string; changed: boolean }
+type PaintTool = Exclude<Tool, 'picker' | 'select' | 'pan' | 'box'>
+const toolGroups: { label: string; items: Tool[] }[] = [
+  { label: 'Dibujo', items: ['pencil', 'eraser', 'fill', 'picker', 'dither', 'replace'] },
+  { label: 'Figuras', items: ['line', 'rect', 'ellipse'] },
+  { label: 'Edición', items: ['select', 'pan', 'box'] },
+]
+const strokeTools = new Set<Tool>(['pencil', 'eraser', 'dither', 'line', 'rect', 'ellipse'])
+const shapeTools = new Set<Tool>(['line', 'rect', 'ellipse'])
+type PixelGesture = { type: 'paint'; tool: PaintTool; start: Point; last: Point; context: CanvasRenderingContext2D; source?: HTMLCanvasElement; layerId: string; changed: boolean }
 type Gesture = PixelGesture
   | { type: 'select'; start: Point }
   | { type: 'move-selection'; start: Point; area: PixelRect; source: HTMLCanvasElement; context: CanvasRenderingContext2D; layerId: string }
@@ -63,7 +73,7 @@ const frameLimit = 120
 const canvasLimit = 256
 const layerLimit = 128
 const boxLimit = 256
-const minSidebar = { left: 125, right: 150 }
+const minSidebar = { left: 160, right: 164 }
 const minCanvasWidth = 270
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
@@ -114,7 +124,7 @@ function NumberField({ label, value, min, max, onCommit }: { label: string; valu
   )
 }
 
-export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize, onPortrait, onImportFrames, onExportSheet }: Props) {
+export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize, onPortrait, onImportFrames, onExportSheet, focus }: Props) {
   const { width, height } = fighter
   const frameKey = `${fighter.id}:${frame.id}`
   const sidebarId = useId()
@@ -141,9 +151,16 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   const [layerId, setLayerId] = useState('')
   const [color, setColor] = useState('#e2fb57')
   const [opacity, setOpacity] = useState(100)
+  const [brushSize, setBrushSize] = useState(1)
+  const [brushTip, setBrushTip] = useState<BrushTip>('square')
+  const [filled, setFilled] = useState(false)
+  const [symmetry, setSymmetry] = useState<Symmetry>('none')
+  const [density, setDensity] = useState(50)
+  const [background, setBackground] = useState('checker')
+  const [inspector, setInspector] = useState<'layers' | 'boxes'>('layers')
   const [palette, setPalette] = useState(() => paletteFor(fighter.id))
   const [chosenZoom, setChosenZoom] = useState<number>()
-  const [viewWidth, setViewWidth] = useState(400)
+  const [viewSize, setViewSize] = useState({ width: 400, height: 340 })
   const [gridWidth, setGridWidth] = useState(900)
   const [sidebarSize, setSidebarSize] = useState<Partial<Record<'left' | 'right', number>>>({})
   const [grid, setGrid] = useState(true)
@@ -163,16 +180,26 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   const activeLayer = frame.layers.find(layer => layer.id === layerId) ?? frame.layers.at(-1)
   const selectedBox = frame.boxes.find(box => box.id === boxId)
   const tracks = history.get(frameKey)
-  const fitScale = Math.max(1, Math.floor(Math.min(10, (viewWidth - 38) / width, 340 / height)))
+  const fitScale = Math.max(1, Math.floor(Math.min(12, (viewSize.width - 34) / width, (viewSize.height - 34) / height)))
   const zoomIndex = chosenZoom ?? zoomLevels.findLastIndex(level => level <= fitScale)
   const scale = zoomLevels[zoomIndex]
   const sideWidths = {
-    left: clamp(sidebarSize.left ?? (gridWidth > 980 ? 170 : 140), minSidebar.left, Math.min(340, gridWidth - minSidebar.right - minCanvasWidth)),
+    left: clamp(sidebarSize.left ?? (gridWidth > 980 ? 204 : 168), minSidebar.left, Math.min(340, gridWidth - minSidebar.right - minCanvasWidth)),
     right: minSidebar.right,
   }
-  sideWidths.right = clamp(sidebarSize.right ?? (gridWidth > 980 ? 190 : 164), minSidebar.right, Math.min(340, gridWidth - sideWidths.left - minCanvasWidth))
+  sideWidths.right = clamp(sidebarSize.right ?? (gridWidth > 980 ? 214 : 174), minSidebar.right, Math.min(340, gridWidth - sideWidths.left - minCanvasWidth))
 
   useEffect(() => { setPalette(paletteFor(fighter.id)) }, [fighter.id])
+  useEffect(() => {
+    if (!focus) return
+    setTool(focus.tool)
+    if (focus.tool === 'box') {
+      setShowBoxes(true)
+      setInspector('boxes')
+      if (focus.kind) setBoxKind(focus.kind)
+    }
+    editorRef.current?.focus({ preventScroll: true })
+  }, [focus?.tool, focus?.sequence, focus?.kind])
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current
@@ -180,11 +207,11 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
     if (!viewport || !layout) return
     const observer = new ResizeObserver(entries => {
       for (const entry of entries) {
-        if (entry.target === viewport) setViewWidth(entry.contentRect.width)
+        if (entry.target === viewport) setViewSize({ width: entry.contentRect.width, height: entry.contentRect.height })
         if (entry.target === layout) setGridWidth(entry.contentRect.width)
       }
     })
-    setViewWidth(viewport.clientWidth)
+    setViewSize({ width: viewport.clientWidth, height: viewport.clientHeight })
     setGridWidth(layout.clientWidth)
     observer.observe(viewport)
     observer.observe(layout)
@@ -351,52 +378,51 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
 
   function plotStroke(current: PixelGesture, point: Point) {
     const { context, start, last, tool: paintTool } = current
-    const [red, green, blue, alpha] = colorChannels(color, opacity / 100)
-    const clip = selection
-    const plot = (x: number, y: number) => {
-      if (clip && (x < clip.x || y < clip.y || x >= clip.x + clip.w || y >= clip.y + clip.h)) return
-      context.clearRect(x, y, 1, 1)
-      if (paintTool !== 'eraser') context.fillRect(x, y, 1, 1)
-      current.changed = true
-    }
-    context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`
-    if (paintTool === 'pencil' || paintTool === 'eraser') {
-      rasterLine(last, point, plot)
-    } else if (paintTool === 'fill') {
-      const area = clip ?? { x: 0, y: 0, w: width, h: height }
-      if (point.x < area.x || point.y < area.y || point.x >= area.x + area.w || point.y >= area.y + area.h) return
+    const rgba = colorChannels(color, opacity / 100)
+    const area = selection ?? { x: 0, y: 0, w: width, h: height }
+
+    if (paintTool === 'fill' || paintTool === 'replace') {
+      if (!rectContains(area, point)) return
       const data = context.getImageData(area.x, area.y, area.w, area.h)
       const target = { x: point.x - area.x, y: point.y - area.y }
-      current.changed = floodFill(data.data, area.w, area.h, target, [red, green, blue, alpha])
+      current.changed = paintTool === 'fill'
+        ? floodFill(data.data, area.w, area.h, target, rgba)
+        : replaceColor(data.data, target.y * area.w + target.x, rgba)
       if (current.changed) context.putImageData(data, area.x, area.y)
-    } else {
+      return
+    }
+
+    if (current.source) {
       context.clearRect(0, 0, width, height)
       context.drawImage(current.source, 0, 0)
-      if (paintTool === 'line') rasterLine(start, point, plot)
-      const area = rectFromPoints(start, point)
-      if (paintTool === 'rect') {
-        for (let x = area.x; x < area.x + area.w; x++) {
-          plot(x, area.y)
-          plot(x, area.y + area.h - 1)
-        }
-        for (let y = area.y; y < area.y + area.h; y++) {
-          plot(area.x, y)
-          plot(area.x + area.w - 1, y)
-        }
-      }
-      if (paintTool === 'ellipse') {
-        const rx = (area.w - 1) / 2
-        const ry = (area.h - 1) / 2
-        const count = Math.max(8, Math.ceil(Math.PI * Math.max(area.w, area.h) * 2))
-        let previousPoint = { x: area.x + area.w - 1, y: Math.round(area.y + ry) }
-        for (let index = 1; index <= count; index++) {
-          const angle = 2 * Math.PI * index / count
-          const nextPoint = { x: Math.round(area.x + rx + rx * Math.cos(angle)), y: Math.round(area.y + ry + ry * Math.sin(angle)) }
-          rasterLine(previousPoint, nextPoint, plot)
-          previousPoint = nextPoint
-        }
-      }
+      current.changed = false
     }
+    const bitmap = current.source && context.getImageData(0, 0, width, height)
+    const [red, green, blue, alpha] = rgba
+    context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`
+    const write = (x: number, y: number) => {
+      if (!rectContains(area, { x, y })) return
+      if (bitmap) {
+        const offset = (y * width + x) * 4
+        bitmap.data.set(rgba, offset)
+      } else {
+        context.clearRect(x, y, 1, 1)
+        if (paintTool !== 'eraser') context.fillRect(x, y, 1, 1)
+      }
+      current.changed = true
+    }
+    const plot = (x: number, y: number) => {
+      if (paintTool === 'dither' && !ditherAt(x, y, density)) return
+      if (symmetry === 'none') write(x, y)
+      else for (const [column, row] of mirrorPoints(x, y, width, height, symmetry)) write(column, row)
+    }
+    const dab = (x: number, y: number) => rasterBrush({ x, y }, brushSize, brushTip, plot)
+    if (paintTool === 'rect' || paintTool === 'ellipse') {
+      rasterShape(rectFromPoints(start, point), paintTool, filled, filled ? plot : dab)
+    } else {
+      rasterLine(paintTool === 'line' ? start : last, point, dab)
+    }
+    if (bitmap && current.changed) context.putImageData(bitmap, 0, 0)
     current.last = point
   }
 
@@ -537,9 +563,9 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
     } else if (activeLayer && activeTool !== 'pan') {
       const context = layerSurface(activeLayer)
       if (!context) return
-      const source = surface(width, height)
-      if (activeTool === 'line' || activeTool === 'rect' || activeTool === 'ellipse') source.drawImage(context.canvas, 0, 0)
-      const current: PixelGesture = { type: 'paint', tool: activeTool, start: point, last: point, context, source: source.canvas, layerId: activeLayer.id, changed: false }
+      const source = shapeTools.has(activeTool) ? surface(width, height) : undefined
+      source?.drawImage(context.canvas, 0, 0)
+      const current: PixelGesture = { type: 'paint', tool: activeTool, start: point, last: point, context, source: source?.canvas, layerId: activeLayer.id, changed: false }
       gesture.current = current
       plotStroke(current, point)
       paint()
@@ -557,7 +583,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
     if (current.type === 'pan') panTo(current, { x: event.clientX, y: event.clientY })
     if (current.type === 'select') setSelection(rectFromPoints(current.start, point))
     if (current.type === 'box') setBoxPreview(draggedBox(current, point))
-    if (current.type === 'paint' && current.tool !== 'fill') {
+    if (current.type === 'paint' && current.tool !== 'fill' && current.tool !== 'replace' && (current.last.x !== point.x || current.last.y !== point.y)) {
       plotStroke(current, point)
       paint()
     }
@@ -624,10 +650,17 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
     else {
       const match = (Object.entries(tools) as [Tool, typeof tools[Tool]][]).find(([, config]) => config.key === key)
       if (!match) return
-      setTool(match[0])
-      if (match[0] === 'box') setShowBoxes(true)
+      chooseTool(match[0])
     }
     event.preventDefault()
+  }
+
+  function chooseTool(nextTool: Tool) {
+    setTool(nextTool)
+    if (nextTool === 'box') {
+      setShowBoxes(true)
+      setInspector('boxes')
+    }
   }
 
   function changeZoom(direction: -1 | 1) {
@@ -719,6 +752,12 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
     })
   }
 
+  const { Icon: ActiveToolIcon, name: activeToolName, key: toolKey } = tools[tool]
+  const isFigure = tool === 'rect' || tool === 'ellipse'
+  const isBrush = strokeTools.has(tool) && (!isFigure || !filled)
+  const brushCursor = cursor && isBrush && scale >= 3 ? {
+    x: cursor.x - Math.floor((brushSize - 1) / 2), y: cursor.y - Math.floor((brushSize - 1) / 2), w: brushSize, h: brushSize,
+  } : undefined
   const boxList = boxPreview ? [...frame.boxes.filter(box => box.id !== boxPreview.id), boxPreview] : frame.boxes
   const activeBoxIndex = frame.boxes.findIndex(box => box.id === boxId)
   const activeLayerIndex = activeLayer ? frame.layers.indexOf(activeLayer) : -1
@@ -762,6 +801,12 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
   return (
     <div className="px-editor" tabIndex={-1} ref={editorRef} onKeyDown={keyboard}>
       <div className="px-toolbar">
+        <div className="px-toolbar-group px-history" aria-label="Historial y portapapeles">
+          <button type="button" className="px-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" onClick={() => traverseHistory('undo')} disabled={!tracks?.undo.length}><Undo2 size={16} /></button>
+          <button type="button" className="px-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" onClick={() => traverseHistory('redo')} disabled={!tracks?.redo.length}><Redo2 size={16} /></button>
+          <button type="button" className="px-icon" title="Copiar píxeles (Ctrl+C)" aria-label="Copiar píxeles" onClick={copySelection} disabled={!activeLayer?.image}><Copy size={15} /></button>
+          <button type="button" className="px-icon" title="Pegar píxeles (Ctrl+V)" aria-label="Pegar píxeles" onClick={pasteSelection} disabled={!hasClipboard}><ClipboardPaste size={15} /></button>
+        </div>
         <div className="px-toolbar-group" aria-label="Archivos de sprite">
           <button type="button" className="px-action" onClick={() => pngInput.current?.click()}><Upload size={14} /> Importar PNG</button>
           <button type="button" className="px-action" onClick={() => sheetForm.current?.showModal()}><Images size={14} /> Importar hoja</button>
@@ -790,20 +835,122 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
       </div>
 
       <div className="px-editor-grid" ref={gridRef} style={layoutStyle}>
-        <aside className="px-sidebar" id={`${sidebarId}-left`} aria-label="Herramientas y capas">
-          <section className="px-section">
-            <h3>Herramientas</h3>
-            <div className="px-tools">
-              {(Object.entries(tools) as [Tool, typeof tools[Tool]][]).map(([name, { Icon, name: label, key }]) => (
-                <button type="button" className="px-icon" key={name} title={`${label} (${key})`} aria-label={label}
-                  aria-pressed={tool === name} onClick={() => { setTool(name); if (name === 'box') setShowBoxes(true) }}><Icon size={17} /></button>
-              ))}
-            </div>
-            <div className="px-tool-caption">{tools[tool].name} <kbd>{tools[tool].key}</kbd></div>
+        <aside className="px-sidebar px-toolbox" id={`${sidebarId}-left`} aria-label="Herramientas de sprites">
+          <section className="px-section px-tool-groups">
+            {toolGroups.map(group => <div className="px-tool-group" key={group.label}>
+              <h3>{group.label}</h3>
+              <div className="px-tools" role="group" aria-label={group.label}>
+                {group.items.map(name => {
+                  const { Icon, label, name: fullName, key } = tools[name]
+                  return <button type="button" className="px-tool" key={name} title={`${fullName} (${key})`} aria-label={fullName}
+                    aria-pressed={tool === name} onClick={() => chooseTool(name)}><Icon size={15} /><span>{label}</span></button>
+                })}
+              </div>
+            </div>)}
           </section>
-          <section className="px-section px-layer-section">
+          {splitter('left')}
+        </aside>
+
+        <div className="px-center">
+          <div className="px-canvas-toolbar">
+            <div className="px-tool-current"><ActiveToolIcon size={15} /><span>{activeToolName}</span><kbd>{toolKey}</kbd></div>
+            <div className="px-context-controls" aria-label="Opciones de la herramienta">
+              {isBrush && <>
+                <label className="px-context-field px-range"><span>Tamaño</span><input aria-label="Tamaño del pincel" type="range" min="1" max="12" value={brushSize} onChange={event => setBrushSize(Number(event.currentTarget.value))} /><output>{brushSize} px</output></label>
+                <label className="px-context-field"><span>Punta</span><select aria-label="Punta del pincel" value={brushTip} onChange={event => setBrushTip(event.currentTarget.value as BrushTip)}><option value="square">Cuadrada</option><option value="round">Redonda</option></select></label>
+              </>}
+              {isFigure && <label className="px-context-field"><span>Estilo</span><select aria-label="Estilo de la figura" value={filled ? 'fill' : 'outline'} onChange={event => setFilled(event.currentTarget.value === 'fill')}><option value="outline">Contorno</option><option value="fill">Relleno</option></select></label>}
+              {strokeTools.has(tool) && <label className="px-context-field"><span>Simetría</span><select aria-label="Simetría" value={symmetry} onChange={event => setSymmetry(event.currentTarget.value as Symmetry)}><option value="none">Sin espejo</option><option value="x">Izquierda/derecha</option><option value="y">Arriba/abajo</option><option value="xy">Ambos ejes</option></select></label>}
+              {(tool === 'pencil' || tool === 'dither' || shapeTools.has(tool) || tool === 'fill' || tool === 'replace') && <label className="px-context-field px-range"><span>Opacidad</span><input aria-label="Opacidad del pincel (%)" type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(Number(event.currentTarget.value))} /><output>{opacity}%</output></label>}
+              {tool === 'dither' && <label className="px-context-field"><span>Densidad</span><select aria-label="Densidad de la trama" value={density} onChange={event => setDensity(Number(event.currentTarget.value))}><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option></select></label>}
+              {tool === 'replace' && <span className="px-tool-hint">Pulsa un color del lienzo para sustituirlo en la capa activa.</span>}
+              {tool === 'picker' && <span className="px-tool-hint">Pulsa un píxel para tomar su color y opacidad.</span>}
+              {tool === 'box' && <span className="px-tool-hint">Arrastra para crear o mover una caja. Ajusta su tamaño desde la esquina.</span>}
+              {tool === 'pan' && <span className="px-tool-hint">Arrastra para desplazar el lienzo ampliado.</span>}
+              {tool === 'select' && <div className="px-toolbar-group" aria-label="Transformar selección">
+              <button type="button" className="px-icon" title="Voltear horizontalmente" aria-label="Voltear horizontalmente" onClick={() => transformSelection('horizontal')} disabled={!selection}><FlipHorizontal2 size={15} /></button>
+              <button type="button" className="px-icon" title="Voltear verticalmente" aria-label="Voltear verticalmente" onClick={() => transformSelection('vertical')} disabled={!selection}><FlipVertical2 size={15} /></button>
+              <button type="button" className="px-icon" title="Rotar 90°" aria-label="Rotar 90°" onClick={() => transformSelection('rotate')} disabled={!selection}><RotateCw size={15} /></button>
+              <button type="button" className="px-icon" title="Deseleccionar (Esc)" aria-label="Deseleccionar" onClick={() => setSelection(undefined)} disabled={!selection}><X size={15} /></button>
+                <button type="button" className="px-icon" title="Borrar selección (Supr)" aria-label="Borrar selección" onClick={() => transformSelection('clear')} disabled={!selection}><Trash2 size={15} /></button>
+              </div>}
+            </div>
+            <button type="button" className="px-action px-dimensions" title="Cambiar dimensiones" onClick={() => sizeForm.current?.showModal()}>{width} × {height} px</button>
+          </div>
+
+          <div ref={viewportRef} className={`px-viewport${tool === 'pan' ? ' px-panning' : ''}`}
+            onPointerDown={event => {
+              if (gesture.current || (event.button !== 1 && (event.button !== 0 || tool !== 'pan'))) return
+              editorRef.current?.focus({ preventScroll: true })
+              event.preventDefault()
+              panStart({ x: event.clientX, y: event.clientY }, event.currentTarget)
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={event => {
+              const current = gesture.current
+              if (current?.type === 'pan' && event.currentTarget.hasPointerCapture(event.pointerId)) panTo(current, { x: event.clientX, y: event.clientY })
+            }}
+            onLostPointerCapture={event => {
+              if (event.target === event.currentTarget && gesture.current?.type === 'pan') gesture.current = null
+            }}>
+            <div className="px-board-space">
+              <div className="px-board" data-background={background} style={boardStyle}>
+                <canvas ref={canvasRef} width={width} height={height} className={`px-canvas px-canvas-${tool}`} aria-label="Lienzo de dibujo de sprites"
+                  onPointerDown={pointerDown} onPointerMove={previewAt} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onLostPointerCapture={pointerCancel} onPointerLeave={() => setCursor(undefined)} />
+                <div className="px-overlays" aria-hidden="true">
+                  {grid && scale >= 4 && <div className="px-grid-overlay" />}
+                  {strokeTools.has(tool) && (symmetry === 'x' || symmetry === 'xy') && <div className="px-axis px-axis-x" />}
+                  {strokeTools.has(tool) && (symmetry === 'y' || symmetry === 'xy') && <div className="px-axis px-axis-y" />}
+                  {brushCursor && <div className="px-brush-cursor" style={{ ...areaStyle(brushCursor), borderRadius: brushTip === 'round' ? '50%' : 0 }} />}
+                  {showBoxes && boxList.map(box => {
+                    const picked = box.id === boxId
+                    return <div className={`px-box-overlay px-box-${box.kind === 'anchor' ? 'anchor' : box.shape}${picked ? ' px-box-selected' : ''}`} key={box.id}
+                      style={{ ...areaStyle(box), '--px-box': boxKinds[box.kind].color } as CSSProperties}>
+                      {picked && box.kind !== 'anchor' && <span />}
+                    </div>
+                  })}
+                  {selection && <div className="px-selection" style={areaStyle(selection)} />}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="px-canvas-footer">
+            <div className="px-toolbar-group" aria-label="Vista del lienzo">
+              <button type="button" className="px-icon" title="Alejar" aria-label="Alejar" disabled={zoomIndex === 0} onClick={() => changeZoom(-1)}><Minus size={15} /></button>
+              <button type="button" className="px-zoom" title="Ajustar zoom al lienzo" onClick={() => setChosenZoom(undefined)}>{scale * 100}%</button>
+              <button type="button" className="px-icon" title="Acercar" aria-label="Acercar" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => changeZoom(1)}><Plus size={15} /></button>
+              <button type="button" className="px-icon" title="Cuadrícula" aria-label="Cuadrícula" aria-pressed={grid} onClick={() => setGrid(value => !value)}><Grid2X2 size={14} /></button>
+              <button type="button" className="px-action px-onion-before" title="Papel cebolla: fotograma anterior" aria-pressed={onionBefore} onClick={() => setOnionBefore(value => !value)}>Anterior</button>
+              <button type="button" className="px-action px-onion-after" title="Papel cebolla: fotograma posterior" aria-pressed={onionAfter} onClick={() => setOnionAfter(value => !value)}>Posterior</button>
+            </div>
+            <div className="px-toolbar-group">
+              <label className="px-context-field px-background"><span>Fondo</span><select aria-label="Fondo de vista del lienzo" value={background} onChange={event => setBackground(event.currentTarget.value)}><option value="checker">Cuadros</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
+              <output className="px-position">{cursor && <>X {cursor.x} · Y {cursor.y}</>}</output>
+            </div>
+          </div>
+          {(status || error) && <p className={`px-message${error ? ' px-error' : ''}`} role={error ? 'alert' : 'status'}>{error || status}</p>}
+        </div>
+
+        <aside className="px-sidebar px-inspector" id={`${sidebarId}-right`} aria-label="Paleta, capas y cajas">
+          <section className="px-section">
             <div className="px-heading-row">
-              <h3><Layers size={14} /> Capas</h3>
+              <h3>Paleta</h3>
+              <button type="button" className="px-icon" title="Guardar color en la paleta" aria-label="Guardar color en la paleta" disabled={palette.includes(color) || palette.length >= 32} onClick={() => changePalette([...palette, color])}><Plus size={15} /></button>
+              <button type="button" className="px-icon" title="Quitar color de la paleta" aria-label="Quitar color de la paleta" disabled={!palette.includes(color)} onClick={() => changePalette(palette.filter(item => item !== color))}><Minus size={15} /></button>
+            </div>
+            <label className="px-color-field"><input type="color" value={color} aria-label="Color del pincel" onChange={event => setColor(event.currentTarget.value)} /><span>{color.toUpperCase()}</span></label>
+            <div className="px-palette">
+              {palette.map(swatch => <button key={swatch} type="button" className="px-swatch" title={swatch} aria-label={`Color ${swatch}`} aria-pressed={color === swatch} style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />)}
+            </div>
+          </section>
+          <div className="px-inspector-tabs" aria-label="Vista del inspector">
+            <button type="button" aria-pressed={inspector === 'layers'} onClick={() => setInspector('layers')}><Layers size={14} /> Capas</button>
+            <button type="button" aria-pressed={inspector === 'boxes'} onClick={() => setInspector('boxes')}><Scan size={14} /> Cajas{frame.boxes.length > 0 && <span>{frame.boxes.length}</span>}</button>
+          </div>
+          <div className="px-inspector-pane">
+          {inspector === 'layers' ? <section className="px-section px-layer-section" aria-label="Capas">
+            <div className="px-heading-row">
+              <span className="px-panel-count">{frame.layers.length} {frame.layers.length === 1 ? 'capa' : 'capas'}</span>
               <button type="button" className="px-icon" title="Añadir capa" aria-label="Añadir capa" onClick={addLayer} disabled={frame.layers.length >= layerLimit}><Plus size={15} /></button>
             </div>
             <div className="px-layer-list">
@@ -832,86 +979,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
                 <button type="button" className="px-icon" aria-label="Eliminar capa" title="Eliminar capa" onClick={() => removeLayer(activeLayer)} disabled={frame.layers.length < 2}><Trash2 size={15} /></button>
               </div>
             </>}
-          </section>
-          {splitter('left')}
-        </aside>
-
-        <div className="px-center">
-          <div className="px-canvas-toolbar">
-            <div className="px-toolbar-group" aria-label="Historial y selección">
-              <button type="button" className="px-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" onClick={() => traverseHistory('undo')} disabled={!tracks?.undo.length}><Undo2 size={16} /></button>
-              <button type="button" className="px-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" onClick={() => traverseHistory('redo')} disabled={!tracks?.redo.length}><Redo2 size={16} /></button>
-              <button type="button" className="px-icon" title="Copiar píxeles (Ctrl+C)" aria-label="Copiar píxeles" onClick={copySelection} disabled={!activeLayer?.image}><Copy size={15} /></button>
-              <button type="button" className="px-icon" title="Pegar píxeles (Ctrl+V)" aria-label="Pegar píxeles" onClick={pasteSelection} disabled={!hasClipboard}><ClipboardPaste size={15} /></button>
-              <button type="button" className="px-icon" title="Voltear horizontalmente" aria-label="Voltear horizontalmente" onClick={() => transformSelection('horizontal')} disabled={!selection}><FlipHorizontal2 size={15} /></button>
-              <button type="button" className="px-icon" title="Voltear verticalmente" aria-label="Voltear verticalmente" onClick={() => transformSelection('vertical')} disabled={!selection}><FlipVertical2 size={15} /></button>
-              <button type="button" className="px-icon" title="Rotar 90°" aria-label="Rotar 90°" onClick={() => transformSelection('rotate')} disabled={!selection}><RotateCw size={15} /></button>
-              <button type="button" className="px-icon" title="Deseleccionar (Esc)" aria-label="Deseleccionar" onClick={() => setSelection(undefined)} disabled={!selection}><X size={15} /></button>
-            </div>
-            <button type="button" className="px-action px-dimensions" title="Cambiar dimensiones" onClick={() => sizeForm.current?.showModal()}>{width} × {height} px</button>
-          </div>
-
-          <div ref={viewportRef} className={`px-viewport${tool === 'pan' ? ' px-panning' : ''}`}
-            onPointerDown={event => {
-              if (gesture.current || (event.button !== 1 && (event.button !== 0 || tool !== 'pan'))) return
-              editorRef.current?.focus({ preventScroll: true })
-              event.preventDefault()
-              panStart({ x: event.clientX, y: event.clientY }, event.currentTarget)
-              event.currentTarget.setPointerCapture(event.pointerId)
-            }}
-            onPointerMove={event => {
-              const current = gesture.current
-              if (current?.type === 'pan' && event.currentTarget.hasPointerCapture(event.pointerId)) panTo(current, { x: event.clientX, y: event.clientY })
-            }}
-            onLostPointerCapture={event => {
-              if (event.target === event.currentTarget && gesture.current?.type === 'pan') gesture.current = null
-            }}>
-            <div className="px-board-space">
-              <div className="px-board" style={boardStyle}>
-                <canvas ref={canvasRef} width={width} height={height} className={`px-canvas px-canvas-${tool}`} aria-label="Lienzo de dibujo de sprites"
-                  onPointerDown={pointerDown} onPointerMove={previewAt} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onLostPointerCapture={pointerCancel} onPointerLeave={() => setCursor(undefined)} />
-                <div className="px-overlays" aria-hidden="true">
-                  {grid && scale >= 4 && <div className="px-grid-overlay" />}
-                  {showBoxes && boxList.map(box => {
-                    const picked = box.id === boxId
-                    return <div className={`px-box-overlay px-box-${box.kind === 'anchor' ? 'anchor' : box.shape}${picked ? ' px-box-selected' : ''}`} key={box.id}
-                      style={{ ...areaStyle(box), '--px-box': boxKinds[box.kind].color } as CSSProperties}>
-                      {picked && box.kind !== 'anchor' && <span />}
-                    </div>
-                  })}
-                  {selection && <div className="px-selection" style={areaStyle(selection)} />}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="px-canvas-footer">
-            <div className="px-toolbar-group" aria-label="Vista del lienzo">
-              <button type="button" className="px-icon" title="Alejar" aria-label="Alejar" disabled={zoomIndex === 0} onClick={() => changeZoom(-1)}><Minus size={15} /></button>
-              <button type="button" className="px-zoom" title="Ajustar zoom al lienzo" onClick={() => setChosenZoom(undefined)}>{scale * 100}%</button>
-              <button type="button" className="px-icon" title="Acercar" aria-label="Acercar" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => changeZoom(1)}><Plus size={15} /></button>
-              <button type="button" className="px-icon" title="Cuadrícula" aria-label="Cuadrícula" aria-pressed={grid} onClick={() => setGrid(value => !value)}><Grid2X2 size={14} /></button>
-              <button type="button" className="px-action px-onion-before" title="Papel cebolla: fotograma anterior" aria-pressed={onionBefore} onClick={() => setOnionBefore(value => !value)}>Anterior</button>
-              <button type="button" className="px-action px-onion-after" title="Papel cebolla: fotograma posterior" aria-pressed={onionAfter} onClick={() => setOnionAfter(value => !value)}>Posterior</button>
-            </div>
-            <output className="px-position">{cursor && <>X {cursor.x} · Y {cursor.y}</>}</output>
-          </div>
-          {(status || error) && <p className={`px-message${error ? ' px-error' : ''}`} role={error ? 'alert' : 'status'}>{error || status}</p>}
-        </div>
-
-        <aside className="px-sidebar px-inspector" id={`${sidebarId}-right`} aria-label="Paleta y cajas">
-          <section className="px-section">
-            <div className="px-heading-row">
-              <h3>Paleta</h3>
-              <button type="button" className="px-icon" title="Guardar color en la paleta" aria-label="Guardar color en la paleta" disabled={palette.includes(color) || palette.length >= 32} onClick={() => changePalette([...palette, color])}><Plus size={15} /></button>
-              <button type="button" className="px-icon" title="Quitar color de la paleta" aria-label="Quitar color de la paleta" disabled={!palette.includes(color)} onClick={() => changePalette(palette.filter(item => item !== color))}><Minus size={15} /></button>
-            </div>
-            <label className="px-color-field"><input type="color" value={color} aria-label="Color del pincel" onChange={event => setColor(event.currentTarget.value)} /><span>{color.toUpperCase()}</span></label>
-            <div className="px-palette">
-              {palette.map(swatch => <button key={swatch} type="button" className="px-swatch" title={swatch} aria-label={`Color ${swatch}`} aria-pressed={color === swatch} style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />)}
-            </div>
-            <NumberField label="Opacidad del pincel (%)" value={opacity} min={0} max={100} onCommit={setOpacity} />
-          </section>
-          <section className="px-section px-box-section">
+          </section> : <section className="px-section px-box-section" aria-label="Cajas del fotograma">
             <div className="px-heading-row">
               <h3><Scan size={14} /> Cajas</h3>
               <button type="button" className="px-icon" title="Mostrar cajas" aria-label="Mostrar cajas" aria-pressed={showBoxes} onClick={() => setShowBoxes(value => !value)}>{showBoxes ? <Eye size={14} /> : <EyeOff size={14} />}</button>
@@ -926,8 +994,7 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
               const x = Math.floor(width / 4)
               const y = Math.floor(height / 4)
               const box = makeBox({ x, y })
-              setTool('box')
-              setShowBoxes(true)
+              chooseTool('box')
               updateBox(box.kind === 'anchor' ? box : { ...box, w: Math.max(1, Math.floor(width / 2)), h: Math.max(1, Math.floor(height / 2)) })
             }} disabled={frame.boxes.length >= boxLimit}><Plus size={14} /> Añadir caja</button>
             <div className="px-box-list">
@@ -954,7 +1021,8 @@ export function PixelEditor({ fighter, frame, previous, next, onFrame, onResize,
                 <NumberField label="Alto" value={selectedBox.h} min={0} max={4096} onCommit={value => updateBox({ ...selectedBox, h: value })} />
               </>}
             </div>}
-          </section>
+          </section>}
+          </div>
           {splitter('right')}
         </aside>
       </div>

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronDown, ChevronUp, GitBranch, List, Plus, Swords, Trash2 } from 'lucide-react'
-import { id, makeSkill, type Action, type ActionType, type Fighter, type Skill, type Trigger } from '../model'
-import { Field, NumberField } from './fields'
+import { ArrowRight, Check, ChevronDown, ChevronUp, GitBranch, List, Plus, Scan, Swords, Trash2 } from 'lucide-react'
+import { parseBinding } from '../combat/input'
+import { id, makeSkill, type Action, type ActionType, type Animation, type Fighter, type Frame, type Skill, type Trigger } from '../model'
+import { Field, FramePreview, NumberField } from './fields'
 
 const actions: Record<ActionType, string> = {
   animation: 'Reproducir animación', hitbox: 'Cambiar hitbox', move: 'Desplazar',
@@ -21,22 +22,36 @@ const numberFields: { key: 'energy' | 'cooldown' | 'damage' | 'startup' | 'activ
   { key: 'maxHits', label: 'Impactos máximos', min: 1, max: 1000 }, { key: 'hitInterval', label: 'Intervalo entre impactos', max: 3600 },
 ]
 
-export function Skills({ fighter, onChange, mode }: {
+const phaseFields = ['startup', 'active', 'recovery'] as const
+const overviewFields = ['damage', 'energy', 'startup', 'active', 'recovery'] as const
+
+export function getSkillSetup(fighter: Fighter, skill: Skill) {
+  const clip = fighter.animations.find(item => item.id === skill.animation)
+  const impactFrame = clip?.frames.find(frame => frame.boxes.some(box => box.kind === 'hit' && box.w > 0 && box.h > 0))
+  return {
+    clip, impactFrame, hasImpact: Boolean(impactFrame), hasInput: parseBinding(skill.keys, skill.trigger).length > 0,
+    hasActiveWindow: skill.active > 0 || skill.actions.some(action => action.type === 'hitbox' && action.value !== 0),
+  }
+}
+
+export function Skills({ fighter, onChange, mode, selected, onSelect, defaultAnimation, onEditHitbox }: {
   fighter: Fighter; onChange: (skills: Skill[]) => void; mode: 'skills' | 'effects' | 'controls';
+  selected: string; onSelect: (id: string) => void; defaultAnimation: string; onEditHitbox: (clip: Animation, frame?: Frame) => void;
 }) {
-  const [selected, setSelected] = useState(fighter.skills[0]?.id ?? '')
   const [view, setView] = useState<'timeline' | 'graph'>('timeline')
   const [connectFrom, setConnectFrom] = useState('')
   const skill = fighter.skills.find(item => item.id === selected) ?? fighter.skills[0]
+  const setup = skill && getSkillSetup(fighter, skill)
+  const clip = setup?.clip
   const currentActions = [...(skill?.actions ?? [])].sort((left, right) => left.tick - right.tick)
-  const conflict = skill?.keys.trim() && fighter.skills.some(item =>
+  const conflict = setup?.hasInput && fighter.skills.some(item =>
     item.id !== skill.id && item.trigger === skill.trigger && sameKeys(skill, item) &&
     (item.condition === 'any' || skill.condition === 'any' || item.condition === skill.condition))
 
   function add() {
-    const next = makeSkill(fighter.animations[0]?.id)
+    const next = makeSkill(defaultAnimation)
     onChange([...fighter.skills, next])
-    setSelected(next.id)
+    onSelect(next.id)
   }
 
   function change(change: Partial<Skill>) {
@@ -129,39 +144,71 @@ export function Skills({ fighter, onChange, mode }: {
     </article>
   }
 
+  function combatFields(fields: typeof numberFields) {
+    return <div className="editor-field-grid">
+      {fields.map(({ key, label, min, max }) => <NumberField key={key} label={label} value={skill[key]} min={min} max={max} onChange={value => change({ [key]: value })} />)}
+    </div>
+  }
+
   return <div className="skills-grid">
-    <aside className="editor-panel editor-fields skill-list">
-      <h2>{mode === 'controls' ? 'Controles' : mode === 'effects' ? 'Efectos' : 'Habilidades'}</h2>
+    <aside className="editor-panel editor-fields skill-list" aria-label="Lista de habilidades">
+      <div className="skill-heading"><h2>Habilidades</h2><span className="skill-total">{fighter.skills.length}</span></div>
       <button className="button primary" disabled={fighter.skills.length >= 256} onClick={add}><Plus size={17} /> Crear habilidad</button>
-      {fighter.skills.map(item => <button className={'skill-list-item' + (skill?.id === item.id ? ' skill-selected' : '')} key={item.id} onClick={() => { setSelected(item.id); setConnectFrom('') }}>
-        <Swords size={15} /><span>{item.name || 'Sin nombre'}</span>{item.keys && <kbd>{item.keys}</kbd>}
+      {fighter.skills.map(item => <button className="skill-list-item" aria-pressed={skill?.id === item.id} key={item.id} onClick={() => { onSelect(item.id); setConnectFrom('') }}>
+        <Swords size={17} aria-hidden="true" /><span>{item.name || 'Sin nombre'}</span>{item.keys && <kbd>{item.keys}</kbd>}
       </button>)}
     </aside>
     <section className="editor-panel editor-fields skill-properties">
-      {!skill && <><h2>Crea tu primer ataque</h2><p>Selecciona la animación del ataque y define sus cajas de impacto en los fotogramas activos.</p></>}
-      {skill && <>
-        <div className="skill-heading">
-          <h2>{mode === 'effects' ? 'Efectos de ' + skill.name : skill.name || 'Sin nombre'}</h2>
+      {!skill && <div className="skill-empty">
+        <span className="skill-empty-emblem"><Swords size={42} aria-hidden="true" /></span>
+        <h2>Crea tu primer ataque</h2>
+        <p>Vincula una animación con cajas de impacto y elige la tecla que la activa.</p>
+      </div>}
+      {skill && setup && <>
+        <div className="skill-heading skill-page-heading">
+          <div><span className="editor-overline">{mode === 'effects' ? 'EFECTOS' : mode === 'controls' ? 'CONTROLES' : 'ATAQUE'}</span>
+            <h2>{skill.name || 'Sin nombre'}</h2></div>
           {mode === 'skills' && <button className="icon-button" aria-label="Eliminar habilidad" title="Eliminar habilidad" onClick={() => {
             onChange(fighter.skills.filter(item => item.id !== skill.id))
             setConnectFrom('')
           }}><Trash2 size={18} /></button>}
         </div>
         {mode === 'skills' && <>
-          <div className="editor-field-grid">
-            <Field label="Nombre de la habilidad"><input maxLength={64} value={skill.name} onChange={event => change({ name: event.target.value })} /></Field>
-            <Field label="Animación"><select value={skill.animation} onChange={event => change({ animation: event.target.value })}>
-              <option value="">Sin asignar</option>{fighter.animations.map(item => <option key={item.id} value={item.id}>{item.name || 'Sin nombre'}</option>)}
-            </select></Field>
-            <Field label="Descripción"><input maxLength={1000} value={skill.description} onChange={event => change({ description: event.target.value })} /></Field>
-          </div>
-          {inputFields()}
-          {conflict && <p className="editor-warning">La misma entrada activa más de una habilidad.</p>}
-          <details className="attack-fields" open>
-            <summary>Ventana de ataque y propiedades de impacto</summary>
-            <div className="editor-field-grid">
-              {numberFields.map(({ key, label, min, max }) => <NumberField key={key} label={label} value={skill[key]} min={min} max={max} onChange={value => change({ [key]: value })} />)}
+          <div className="skill-overview">
+            <div className="skill-preview">
+              {clip ? <FramePreview fighter={fighter} frame={setup.impactFrame ?? clip.frames[0]} boxed /> : <Swords size={34} aria-hidden="true" />}
+              <span>{setup.clip?.name || 'Sin animación'}</span>
+              {clip && <button className="text-button" onClick={() => onEditHitbox(clip, setup.impactFrame)}><Scan size={15} /> Editar cajas</button>}
             </div>
+            <div className="skill-setup">
+              <div className="editor-field-grid">
+                <Field label="Nombre de la habilidad"><input maxLength={64} value={skill.name} onChange={event => change({ name: event.target.value })} /></Field>
+                <Field label="Animación"><select value={skill.animation} onChange={event => change({ animation: event.target.value })}>
+                  <option value="">Sin asignar</option>{fighter.animations.map(item => <option key={item.id} value={item.id}>{item.name || 'Sin nombre'}</option>)}
+                </select></Field>
+              </div>
+              {inputFields()}
+              <ul className="skill-checks" aria-label="Preparación del ataque">
+                <li data-ready={setup.hasImpact}>{setup.hasImpact ? <Check size={14} aria-hidden="true" /> : <Scan size={14} aria-hidden="true" />}
+                  {setup.hasImpact ? 'Caja de impacto presente' : 'Falta una caja de impacto'}</li>
+                <li data-ready={setup.hasInput}>{setup.hasInput && <Check size={14} aria-hidden="true" />}{setup.hasInput ? 'Tecla asignada' : 'Falta asignar una tecla'}</li>
+                {!setup.hasActiveWindow && <li data-ready={false}>Falta una ventana activa</li>}
+              </ul>
+              {conflict && <p className="editor-warning" role="status">La misma entrada activa más de una habilidad.</p>}
+            </div>
+          </div>
+          <section className="skill-window" aria-label="Ventana de ataque">
+            <div className="skill-heading"><h3>Ventana de ataque</h3><span className="tick-counter">{skill.startup + skill.active + skill.recovery} ticks</span></div>
+            <div className="skill-phase-meter" role="img" aria-label={`Preparación ${skill.startup} ticks, Ventana activa ${skill.active} ticks, Recuperación ${skill.recovery} ticks`}>
+              {phaseFields.map(key => <span key={key} data-phase={key} style={{ flexGrow: skill[key] }} />)}
+            </div>
+            <div className="skill-phase-labels" aria-hidden="true"><span>Preparación</span><span>Impacto</span><span>Recuperación</span></div>
+            {combatFields(numberFields.filter(({ key }) => overviewFields.some(field => field === key)))}
+          </section>
+          <details className="attack-fields">
+            <summary>Ajustes avanzados</summary>
+            <Field label="Descripción"><input maxLength={1000} value={skill.description} onChange={event => change({ description: event.target.value })} /></Field>
+            {combatFields(numberFields.filter(({ key }) => !overviewFields.some(field => field === key)))}
             <label className="editor-check"><input type="checkbox" checked={skill.guardBreak} onChange={event => change({ guardBreak: event.target.checked })} /> Romper guardia</label>
           </details>
         </>}
@@ -198,7 +245,7 @@ export function Skills({ fighter, onChange, mode }: {
 
 function sameKeys(first: Skill, second: Skill) {
   const normalize = (value: Skill) => {
-    const keys = value.keys.trim().toLowerCase().split(/[+,]/).map(item => item.trim())
+    const keys = parseBinding(value.keys, value.trigger)
     return (value.trigger === 'sequence' ? keys : keys.sort()).join('+')
   }
   return normalize(first) === normalize(second)

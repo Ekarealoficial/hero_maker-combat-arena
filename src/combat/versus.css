@@ -1,0 +1,162 @@
+.versus-screen {
+  --vs-p1: #e2fb57;
+  --vs-p2: #ff6d7c;
+  --vs-shadow: #0d0b17;
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #181323;
+  color: #f8f6ff;
+  user-select: none;
+  overscroll-behavior: contain;
+}
+.versus-canvas, .versus-shade { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.versus-canvas { image-rendering: pixelated; }
+.versus-shade { background: linear-gradient(180deg, #080710e8 0%, #100b18a3 12%, #0b071400 34%, #0b071400 82%, #080710ea 100%); pointer-events: none; }
+.versus-hud {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50%;
+  width: min(1660px, 94%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(72px, 10vw, 152px) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(9px, 2vw, 42px);
+  pointer-events: none;
+}
+.versus-player { --team: var(--vs-p1); min-width: 0; }
+.versus-player-1 { --team: var(--vs-p2); }
+.versus-player-line { display: flex; align-items: baseline; gap: clamp(5px, 1.1vw, 15px); margin: 0 2px 4px; }
+.versus-player-line h2 {
+  font: 800 italic clamp(1.6rem, 5vw, 4.7rem)/.93 var(--display);
+  text-transform: uppercase;
+  text-shadow: 0 4px #0c0817, 0 0 28px #0f0716;
+  padding-right: .16em;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.versus-player-1 .versus-player-line { flex-direction: row-reverse; text-align: right; }
+.versus-player-id { flex: none; color: var(--team); font: 800 clamp(.9rem, 2vw, 1.8rem)/1 var(--display); text-shadow: 0 2px #100b19; }
+.versus-health {
+  position: relative;
+  display: flex;
+  height: clamp(17px, 3vw, 40px);
+  padding: 3px;
+  background: #18121f;
+  border: 2px solid color-mix(in srgb, var(--team) 59%, #322b46);
+  box-shadow: 0 3px 0 2px #08070eae;
+  transform: skewX(-11deg);
+  overflow: hidden;
+}
+.versus-health span { width: var(--amount); background: linear-gradient(180deg, color-mix(in srgb, var(--team) 72%, #fff), var(--team) 52%, color-mix(in srgb, var(--team) 70%, #12141c)); transition: width .12s ease-out; }
+.versus-health:after { content: ''; position: absolute; inset: 4px; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #05060d5e calc(10% - 1px) 10%); }
+.versus-player-1 .versus-health { justify-content: end; }
+.versus-player-lower { display: flex; align-items: center; justify-content: space-between; gap: 9px; padding-top: 7px; }
+.versus-player-1 .versus-player-lower { flex-direction: row-reverse; }
+.versus-energy { display: flex; width: min(68%, 260px); height: clamp(5px, .8vw, 10px); transform: skewX(-11deg); border: 1px solid #977eb4; background: #1b1324; }
+.versus-energy span { width: var(--amount); background: #a482ff; }
+.versus-player-1 .versus-energy { justify-content: end; }
+.versus-round-pips { display: flex; gap: clamp(5px, .7vw, 10px); }
+.versus-round-pips i { aspect-ratio: 1; width: clamp(7px, 1vw, 13px); border: 1px solid color-mix(in srgb, var(--team) 70%, #42293e); background: #16101e; transform: rotate(45deg); }
+.versus-round-pips i[data-won='true'] { background: var(--team); box-shadow: 0 0 12px color-mix(in srgb, var(--team) 66%, transparent); }
+.versus-clock {
+  min-width: 0;
+  height: min-content;
+  display: grid;
+  justify-items: center;
+  padding: 4px 4px 9px;
+  background: linear-gradient(145deg, #2b2039, #0f0d18 68%);
+  border-block: 1px solid #725a8c;
+  clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%);
+  filter: drop-shadow(0 3px 4px #0b0914);
+}
+.versus-clock-number { font: 800 italic clamp(2.75rem, 7.8vw, 7.2rem)/.85 var(--display); letter-spacing: -.045em; margin-left: -.06em; }
+.versus-clock[data-urgent='true'] .versus-clock-number { color: var(--vs-p2); }
+.versus-game-round { margin-top: 6px; color: #cbbbdc; font: clamp(.58rem, 1.1vw, .82rem) var(--mono); letter-spacing: .1em; white-space: nowrap; }
+.versus-announcement {
+  position: absolute;
+  top: 41%;
+  left: 50%;
+  width: min(880px, 100%);
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  pointer-events: none;
+  animation: vs-pop .22s cubic-bezier(.16,.77,.37,1.15) both;
+}
+.versus-announcement span { max-width: 92%; display: block; padding: 4px 13px; color: #edddf3; background: #160d22d8; font: 800 clamp(1rem, 3vw, 2rem)/1 var(--display); letter-spacing: .12em; text-transform: uppercase; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.versus-announcement strong {
+  color: var(--vs-p1);
+  font: 800 italic clamp(3.6rem, 14vw, 12rem)/.9 var(--display);
+  letter-spacing: -.012em;
+  padding: 0 .075em .07em 0;
+  text-shadow: 0 .035em 0 #34273b, 0 .059em 0 #151020, 0 .088em 0 #080714;
+  filter: drop-shadow(0 10px 22px #09050f);
+}
+.versus-screen[data-phase='round-over'] .versus-announcement strong { color: #ffb575; }
+@keyframes vs-pop { from { opacity: 0; scale: .75; } to { opacity: 1; scale: 1; } }
+.versus-footer {
+  position: absolute;
+  bottom: max(15px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
+  width: min(1660px, 94%);
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.versus-controls-info, .versus-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.versus-input-hint, .versus-footer-actions button {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #6e5b84;
+  border-radius: 4px;
+  background: #100d1bd9;
+  color: #ece7f8;
+  font: clamp(.63rem, 1.05vw, .86rem) var(--mono);
+  padding: 7px 9px;
+}
+.versus-input-hint > svg, .versus-footer-actions button svg { flex: none; }
+.versus-input-hint strong { color: var(--vs-p1); }
+.versus-input-hint span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.versus-hint-1 strong { color: var(--vs-p2); }
+.versus-input-hint[data-disconnected='true'] { border-color: #cf8a69; }
+.versus-footer-actions { flex: none; justify-content: end; }
+.versus-footer-actions button:hover { border-color: var(--vs-p1); color: var(--vs-p1); }
+.versus-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: #0a0712c9; backdrop-filter: blur(4px); z-index: 2; overflow: auto; }
+.versus-menu { display: grid; justify-items: center; width: min(100%, 405px); padding: 18px 23px 21px; text-align: center; }
+.versus-menu > p, .versus-menu-key { color: #cbbbdc; font: .74rem var(--mono); letter-spacing: .08em; }
+.versus-menu h1 { color: var(--vs-p1); font: 800 italic clamp(2.8rem, 8vw, 6.25rem)/.98 var(--display); white-space: nowrap; }
+.versus-winner-name { max-width: 100%; font: 800 1.65rem var(--display); overflow-wrap: anywhere; }
+.versus-menu-actions { width: min(100%, 270px); display: grid; gap: 7px; margin-block: 17px; }
+.versus-menu-actions button { min-height: 41px; display: flex; align-items: center; justify-content: center; gap: 9px; border: 1px solid #6c5786; border-radius: 5px; background: #20182c; color: #fff; font-weight: 700; }
+.versus-menu-actions button[data-selected='true'], .versus-menu-actions button:hover { border-color: var(--vs-p1); background: var(--vs-p1); color: #151606; }
+.versus-screen:fullscreen { width: 100%; height: 100%; }
+@media (max-width: 740px) {
+  .versus-player-lower { padding-top: 5px; }
+  .versus-game-round { letter-spacing: .04em; }
+  .versus-footer { gap: 5px; }
+  .versus-input-hint, .versus-footer-actions button { padding: 5px 6px; gap: 3px; }
+  .versus-controls-info { gap: 3px; }
+  .versus-input-hint svg, .versus-footer-actions svg { width: 13px; height: 13px; }
+  .versus-footer-actions button span { display: none; }
+}
+@media (max-height: 450px) {
+  .versus-hud { top: max(7px, env(safe-area-inset-top)); grid-template-columns: minmax(0,1fr) 61px minmax(0,1fr); }
+  .versus-clock-number { font-size: 2.8rem; }
+  .versus-player-line h2 { font-size: 1.8rem; }
+  .versus-health { height: 15px; padding: 2px; }
+  .versus-announcement strong { font-size: 4.4rem; }
+  .versus-footer { bottom: max(5px, env(safe-area-inset-bottom)); }
+  .versus-menu-actions { margin-block: 10px; }
+  .versus-menu h1 { font-size: 3rem; }
+}

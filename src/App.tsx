@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import {
-  ArrowDownToLine, Box, CircleHelp, Copy, Crosshair, FolderOpen,
-  ImagePlus, Plus, Settings2, Swords, Trash2, X,
-} from 'lucide-react'
+import { Plus, Trash2, X } from 'lucide-react'
 import { Editor } from './editor/Editor'
 import { Training } from './combat/Training'
+import { Versus } from './combat/Versus'
 import { TitleScreen } from './menu/TitleScreen'
-import { ArcadeScreen, FighterPortrait, RosterScreen, fighterName } from './menu/RosterScreen'
+import { RosterScreen } from './menu/RosterScreen'
+import { ForgeLibrary } from './menu/ForgeLibrary'
+import { fighterName } from './menu/FighterArtwork'
+import type { LocalPads } from './gamepads'
 import { download } from './files'
 import { defaultSettings, id, makeFighter, type Fighter, type Settings } from './model'
 import { MAX_FIGHTER_FILE_SIZE, decodeFighter, encodeFighter, listFighters, loadSettings, removeFighter, saveFighter, saveSettings } from './persistence'
@@ -37,6 +38,7 @@ export function App() {
   const [fighters, setFighters] = useState<Fighter[]>([])
   const [selected, setSelected] = useState('')
   const [opponent, setOpponent] = useState('')
+  const [matchPads, setMatchPads] = useState<LocalPads>([null, null])
   const [battleReturn, setBattleReturn] = useState<View>('home')
   const [selectionMode, setSelectionMode] = useState<'play' | 'training'>('play')
   const [choice, setChoice] = useState('')
@@ -138,17 +140,18 @@ export function App() {
     }
   }
 
-  function startBattle(value: Fighter, other = '') {
+  function startBattle(value: Fighter, other = '', pads: LocalPads = [null, null]) {
     setBattleReturn(view)
     setSelected(value.id)
     setOpponent(other)
+    setMatchPads(pads)
     setModal(null)
     setView('battle')
   }
 
   function pick(mode: 'play' | 'training') {
     setChoice(canvasFighters[0]?.id ?? '')
-    setRivalChoice('')
+    setRivalChoice(canvasFighters[1]?.id ?? canvasFighters[0]?.id ?? '')
     setSelectionMode(mode)
     setView('select')
   }
@@ -160,32 +163,30 @@ export function App() {
         event.currentTarget.value = ''
         if (file) void importFighter(file)
       }} />
-    {view === 'editor' && <header className="top studio-top">
-      <div className="top-inner">
-        <button className="brand" onClick={() => setView('home')} aria-label="Volver al menú principal">
-          <span className="brand-icon"><Swords size={23} strokeWidth={2.3} /></span>
-          <span><strong>HERO MAKER</strong><small>COMBAT ARENA</small></span>
-        </button>
-        <div className="top-actions">
-          <button className="button top-import" onClick={() => imported.current?.click()}><FolderOpen size={16} /> Importar</button>
-          <button className="icon-button top-gear" onClick={() => setModal('settings')} aria-label="Configuración"><Settings2 size={19} /></button>
-        </div>
-      </div>
-    </header>}
-
     {failure && <aside className="failure app-failure" role="alert"><span>{failure}</span><button className="icon-button" aria-label="Cerrar aviso" onClick={() => setFailure('')}><X size={16} /></button></aside>}
     {view === 'home' && <TitleScreen blocked={modal !== null} onPlay={() => pick('play')} onTraining={() => pick('training')}
       onCharacters={() => setView('library')} onImport={() => imported.current?.click()} onSettings={() => setModal('settings')} />}
-    {view === 'library' && <ArcadeScreen title="Personajes" onBack={() => setView('home')} blocked={modal !== null}>{library()}</ArcadeScreen>}
-    {view === 'select' && <RosterScreen mode={selectionMode} blocked={modal !== null} fighters={canvasFighters} hasProjects={fighters.length > 0}
-      choice={choice} rival={rivalChoice} onSelect={value => { setChoice(value); if (value === rivalChoice) setRivalChoice('') }}
+    {view === 'library' && <ForgeLibrary fighters={fighters} initialId={selected} canCreate={ready} blocked={modal !== null}
+      onBack={() => setView('home')} onCreate={showNew} onImport={() => imported.current?.click()}
+      onEdit={openEditor} onTrain={value => startBattle(value)}
+      onDuplicate={item => {
+        updateFighter({ ...structuredClone(item), id: id(), name: fighterName(item).slice(0, 57) + ' copia' })
+        setNotice('Personaje duplicado')
+      }}
+      onExport={exportFighter} onDelete={value => { setSelected(value.id); setModal('delete') }}
+    />}
+    {view === 'select' && <RosterScreen key={selectionMode} mode={selectionMode} blocked={modal !== null} fighters={canvasFighters} hasProjects={fighters.length > 0}
+      choice={choice} rival={rivalChoice} onSelect={setChoice}
       onRival={setRivalChoice} onStart={startBattle} onBack={() => setView('home')}
       onCreate={() => fighters.length ? openEditor(fighters[0]) : showNew()} onImport={() => imported.current?.click()} />}
     {view === 'editor' && fighter && <Editor key={fighter.id} fighter={fighter} onChange={updateFighter}
       onBack={() => setView('library')} onTest={() => startBattle(fighter)} onExport={() => exportFighter(fighter)}
       onError={setFailure} saveState={saveState} volume={settings.volume} />}
-    {view === 'battle' && fighter && <Training key={fighter.id + ':' + opponent} fighter={fighter} opponent={rival}
-      onExit={() => setView(battleReturn)} onEdit={() => setView('editor')} volume={settings.volume} reducedMotion={settings.reducedMotion} />}
+    {view === 'battle' && fighter && (rival
+      ? <Versus key={fighter.id + ':' + opponent} fighter={fighter} opponent={rival} pads={matchPads}
+        onExit={() => setView(battleReturn)} volume={settings.volume} reducedMotion={settings.reducedMotion} />
+      : <Training key={fighter.id} fighter={fighter}
+        onExit={() => setView(battleReturn)} onEdit={() => setView('editor')} volume={settings.volume} reducedMotion={settings.reducedMotion} />)}
     {notice && <div className="notice" role="status">{notice}</div>}
 
     {modal === 'new' && <Dialog title="Crear personaje" onClose={() => setModal(null)}>
@@ -223,38 +224,5 @@ export function App() {
   function changeSettings(next: Settings) {
     setSettings(next)
     void persist(() => saveSettings(next))
-  }
-
-  function library() {
-    return <section className="library" aria-label="Tu biblioteca de personajes">
-      <div className="library-toolbar">
-        <button className="button" onClick={() => imported.current?.click()}><FolderOpen size={17} /> Importar personaje</button>
-      </div>
-      <div className={'fighter-grid' + (!fighters.length ? ' empty-grid' : '')}>
-        <button className="new-fighter" disabled={!ready} onClick={showNew}>
-          <span className="plus-tile"><Plus size={25} /></span>
-          <strong>Crear personaje</strong>
-          <small>Nuevo luchador</small>
-        </button>
-        {fighters.length === 0 && <div className="library-empty">
-          <span className="empty-icon"><Box size={27} strokeWidth={1.5} /></span>
-          <div><strong>Tu biblioteca está vacía</strong><p>Empieza con un personaje nuevo o importa un archivo .fighter.</p></div>
-          <button className="icon-button help-icon" aria-label="Importar personaje" title="Importar personaje" onClick={() => imported.current?.click()}><ImagePlus size={19} /></button>
-        </div>}
-        {fighters.map(item => <article key={item.id} className="fighter-card">
-          <button className="fighter-card-open" onClick={() => openEditor(item)}><FighterPortrait fighter={item} /><strong>{fighterName(item)}</strong><small>{item.width} × {item.height} · {item.skills.length} habilidades</small></button>
-          <div className="fighter-actions">
-            <button className="icon-button" aria-label={'Entrenar con ' + fighterName(item)} title="Entrenar" onClick={() => startBattle(item)}><Crosshair size={17} /></button>
-            <button className="icon-button" aria-label={'Duplicar ' + fighterName(item)} title="Duplicar" onClick={() => {
-              updateFighter({ ...structuredClone(item), id: id(), name: fighterName(item).slice(0, 57) + ' copia' })
-              setNotice('Personaje duplicado')
-            }}><Copy size={16} /></button>
-            <button className="icon-button" aria-label={'Exportar ' + fighterName(item)} title="Exportar" onClick={() => exportFighter(item)}><ArrowDownToLine size={17} /></button>
-            <button className="icon-button" aria-label={'Eliminar ' + fighterName(item)} title="Eliminar" onClick={() => { setSelected(item.id); setModal('delete') }}><Trash2 size={17} /></button>
-          </div>
-        </article>)}
-      </div>
-      <p className="library-help"><CircleHelp size={15} /> Los archivos .fighter incluyen sprites, animaciones, habilidades y sonidos.</p>
-    </section>
   }
 }

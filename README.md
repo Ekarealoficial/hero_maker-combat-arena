@@ -15,6 +15,13 @@ npm run dev
 
 GitHub Actions publica la compilación en cada actualización de `main`. Vite muestra la dirección local en la terminal. Compila la versión estática con `npm run build` y revisa la compilación con `npm run preview`.
 
+## Modos
+
+- **Jugar** abre un versus local para dos personas. Un mando conectado se asigna primero a J2. Con dos mandos, elige cuál usa cada jugador desde la selección.
+- **J1 con teclado** usa `A`/`D` para moverse, `W` para saltar, `S` para agacharse, `F` para bloquear y sus teclas asignadas para atacar.
+- **J2 con teclado** puede unirse con una flecha. Usa las flechas para moverse, `/` para bloquear y `1`–`8` del teclado numérico para activar sus habilidades en orden. En un teclado sin numérico, los números de la fila superior que J1 no tenga asignados sirven para J2. Los teclados físicos comparten estos mismos esquemas en el navegador.
+- **Entrenamiento** usa un maniquí configurable y permite ver las cajas y avanzar por ticks. **Laboratorio** abre los ajustes del maniquí y el diagnóstico de daño. También se abre con **Probar** desde la forja.
+
 ## Crear el primer ataque
 
 1. Elige **Crear personaje**, ponle un nombre y dibuja su primer fotograma en **Sprites**.

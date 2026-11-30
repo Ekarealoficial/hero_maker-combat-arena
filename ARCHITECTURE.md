@@ -5,7 +5,8 @@ La aplicación usa React, TypeScript y Vite. Canvas 2D muestra las capas pixel a
 - `src/model.ts` define el documento del personaje. Cada animación contiene fotogramas con capas visuales y cajas independientes. Los personajes incluyen asignaciones de movimiento, habilidades y sonidos.
 - `src/persistence/` valida archivos `.fighter` versionados y guarda cada personaje en IndexedDB. Los recursos del personaje se incluyen como datos de imagen o audio. El motor lee acciones de un conjunto cerrado.
 - `src/editor/` modifica los documentos del personaje. La vista temporal y la vista de conexiones comparten la misma secuencia de bloques.
-- `src/combat/` lleva el reloj fijo, las ventanas de impacto, el movimiento, la entrada y la simulación de entrenamiento. La presentación toma una instantánea de la simulación y no afecta sus colisiones.
+- `src/combat/` lleva el reloj fijo, las ventanas de impacto, el movimiento y la simulación compartida. Entrenamiento usa un maniquí configurable. Versus local dirige una partida entre dos jugadores sobre la misma simulación. La presentación toma una instantánea de la simulación y no afecta sus colisiones.
+- `src/menu/` presenta la biblioteca, la selección de luchadores y la asignación de dispositivos para el versus. `src/gamepads.ts` traduce estados de la API Gamepad en comandos para cada jugador.
 - `src/audio.ts` reproduce muestras importadas a través de Web Audio.
 - `public/art/` contiene arte original generado con ImageGen para la arena, el maniquí y los destellos de combate, exportado a formatos de imagen. El maniquí existe solamente como objetivo de entrenamiento.
 

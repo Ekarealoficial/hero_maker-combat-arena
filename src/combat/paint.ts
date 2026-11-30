@@ -4,6 +4,7 @@ import { FLOOR, spriteScale, STAGE_HEIGHT, STAGE_WIDTH } from './geometry'
 import { activeHitbox, actorBoxes, visualFrame, type Actor, type Combat } from './simulation'
 
 const palette: Record<Box['kind'], string> = { hit: '#ff596d', hurt: '#75ea8a', push: '#56b7ff', grab: '#d697ff', anchor: '#f9dc68' }
+const matchSource = `${import.meta.env.BASE_URL}art/match.webp`
 const arenaSource = `${import.meta.env.BASE_URL}art/arena.webp`
 const impactSource = `${import.meta.env.BASE_URL}art/impact.png`
 const guardSource = `${import.meta.env.BASE_URL}art/guard.png`
@@ -60,14 +61,21 @@ function drawBoxes(context: CanvasRenderingContext2D, actor: Actor) {
 }
 
 export function paintCombat(context: CanvasRenderingContext2D, combat: Combat, images: Images, debug: boolean, reducedMotion: boolean) {
+  const { width, height } = context.canvas
+  const scale = Math.min(width / STAGE_WIDTH, height / STAGE_HEIGHT)
+  const ground = Math.round(height * FLOOR / STAGE_HEIGHT)
+  context.setTransform(1, 0, 0, 1, 0, 0)
   context.imageSmoothingEnabled = false
   context.fillStyle = '#181323'
-  context.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT)
-  const image = readyImage(images, arenaSource)
+  context.fillRect(0, 0, width, height)
+  const image = readyImage(images, combat.training ? arenaSource : matchSource)
   if (image) {
-    const height = Math.round(image.naturalHeight * STAGE_WIDTH / image.naturalWidth)
-    context.drawImage(image, 0, Math.round(FLOOR - height * 0.81), STAGE_WIDTH, height)
+    const ratio = Math.max(width / image.naturalWidth, ground / (image.naturalHeight * 0.81), (height - ground) / (image.naturalHeight * 0.19))
+    const imageWidth = Math.ceil(image.naturalWidth * ratio)
+    const imageHeight = Math.ceil(image.naturalHeight * ratio)
+    context.drawImage(image, Math.round((width - imageWidth) / 2), Math.round(ground - imageHeight * 0.81), imageWidth, imageHeight)
   }
+  context.setTransform(scale, 0, 0, scale, (width - STAGE_WIDTH * scale) / 2, ground - FLOOR * scale)
   for (const actor of combat.actors) drawActor(context, actor, images)
   const impact = reducedMotion ? undefined : readyImage(images, impactSource)
   const guard = reducedMotion ? undefined : readyImage(images, guardSource)

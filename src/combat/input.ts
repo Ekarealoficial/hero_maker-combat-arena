@@ -1,6 +1,11 @@
 import type { Trigger } from '../model'
 
 export type KeyEdge = { key: string; down: boolean }
+export const skillSlotKey = (index: number) => `\uE000skill-${index}`
+export const movementBindings = [
+  { left: 'a', right: 'd', up: 'w', down: 's', guard: 'f', run: 'shift' },
+  { left: 'arrowleft', right: 'arrowright', up: 'arrowup', down: 'arrowdown', guard: 'slash', run: 'shift' },
+] as const
 type Press = { id: number; tick: number }
 type Pulse = Press & KeyEdge & { held: Readonly<Record<string, Press>> }
 export type Input = {

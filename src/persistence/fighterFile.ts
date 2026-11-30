@@ -204,7 +204,7 @@ function parseFighter(input: unknown): Fighter {
     updatedAt: integer(data.updatedAt, part, 0, Number.MAX_SAFE_INTEGER),
     width: integer(data.width, part, 1, 256), height: integer(data.height, part, 1, 256),
     stats: parseStats(data.stats),
-    animations: list(data.animations, 'las animaciones', 256, parseAnimation),
+    animations: list(data.animations, 'las animaciones', 256, parseAnimation, 1),
     movement: parseMovement(data.movement),
     skills: list(data.skills, 'las habilidades', 256, parseSkill),
     sounds: list(data.sounds, 'los sonidos', 128, parseSound),
